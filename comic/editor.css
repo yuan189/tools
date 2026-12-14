@@ -131,7 +131,7 @@ dialog::backdrop { background: #1c1710a1; }
 
 .edge-drawer-button, .drawer-heading, #drawer-backdrop { display: none; }
 
-@media (max-width: 1024px), (pointer: coarse) {
+@media (max-width: 1024px), (any-pointer: coarse) {
   body { height: 100vh; height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
   .topbar { min-height: 0; gap: 4px 6px; padding: calc(6px + env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 6px max(8px, env(safe-area-inset-left)); }
   .topbar h1 { font-size: 15px; letter-spacing: 0; }
@@ -139,29 +139,7 @@ dialog::backdrop { background: #1c1710a1; }
   .document-actions, .exports { gap: 4px; }
   .editor { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: auto; min-height: 0; }
   .workspace { grid-area: 1 / 1; min-height: 0; }
-  .stage {
-    --edge-width: clamp(29px, 5.8vw, 44px);
-    grid-template-rows: minmax(0, 1fr);
-    grid-template-columns: calc(var(--edge-width) + env(safe-area-inset-left)) minmax(0, 1fr) calc(var(--edge-width) + env(safe-area-inset-right));
-  }
-  .canvas-area { grid-area: 1 / 2; }
-  .edge-drawer-button {
-    display: inline-flex; align-items: center; justify-content: center; grid-row: 1; justify-self: stretch;
-    min-height: 96px; max-height: 100%; padding: 10px 0; border: 0;
-    font-size: 13px; font-weight: 600; letter-spacing: .08em;
-  }
-  .edge-drawer-button span { writing-mode: vertical-rl; white-space: nowrap; }
-  #open-left-drawer {
-    grid-column: 1; padding-left: env(safe-area-inset-left);
-    background: #f7d5b5; color: #653517; border-radius: 0 9px 9px 0;
-  }
-  #open-right-drawer {
-    grid-column: 3; padding-right: env(safe-area-inset-right);
-    background: #704b32; color: #fff8eb; border-radius: 9px 0 0 9px;
-  }
-  #open-left-drawer:hover { background: #f2c395; }
-  #open-right-drawer:hover { background: #825637; }
-  .editor .edge-drawer-button:focus-visible { outline-offset: -3px; }
+  .stage { grid-template: minmax(0,1fr) / minmax(0,1fr); padding-inline: 3vw; }
   .toolbar, .stage-footer { padding: 5px max(6px, env(safe-area-inset-right)) 5px max(6px, env(safe-area-inset-left)); gap: 4px; }
   .toolbar button { font-size: 12px; padding-inline: 6px; }
   .toolbar .separator { margin: 0 1px; }
@@ -193,4 +171,26 @@ dialog::backdrop { background: #1c1710a1; }
 
 @media (prefers-reduced-motion: reduce) {
   .editor > aside { transition: none; }
+}
+
+#open-right-drawer { display:none }
+.bold { font-weight: 800 }
+.italic { font-family: serif; font-style: italic }
+.underline { text-decoration: underline }
+.strike { text-decoration: line-through }
+@media (max-width: 1024px), (any-pointer: coarse) {
+  #open-right-drawer { display: block; border-color: #aa9277 }
+  .stage-footer { position: relative; min-width: 0; min-height: calc(58px + env(safe-area-inset-bottom)); }
+  .stage-footer:has(#dock:not([hidden])) :is(#status,#dimensions) { display: none }
+  #dock { display:flex; gap:4px; overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none; width:100%; }
+  #dock button, #dismiss-tool { flex:0 0 44px; height:44px; font-size:19px; padding:0; background:transparent; border-color:transparent; display:grid; place-items:center }
+  #dock button:is([aria-expanded=true],[aria-pressed=true]) { background:#f5e4d7; color:#933916; border-color:#cc987a }
+  #dock svg { width:23px; height:23px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round }
+  #popover { position:absolute; bottom:100%; left:50%; transform:translateX(-50%); z-index:5; width:min(440px, 98vw); max-height:48dvh; overflow:auto; overscroll-behavior:contain; padding:0 14px 6px; background:var(--paper); border:1px solid var(--line); border-radius:14px 14px 0 0; box-shadow:0 -5px 22px #35281320 }
+  #popover > .section-heading { position:sticky; top:0; background:var(--paper); margin:0; z-index:1 }
+  #popover :is(input,textarea,select) { font-size:16px; min-height:42px }
+  #popover input[type=color] { width:100% }
+  #popover .field-grid:has(> [hidden]) { grid-template-columns:1fr }
+  #popover .format-buttons:empty { display:none }
+  #paper-settings { padding:12px }
 }

@@ -5,13 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#222019">
   <title>漫画编辑台</title>
-  <link rel="stylesheet" href="./editor.css?v=edge-drawers-1">
-  <script type="module" src="./editor.js?v=edge-drawers-1"></script>
+  <link rel="stylesheet" href="./editor.css?v=dock-2">
+  <script type="module" src="./editor.js?v=dock-2"></script>
 </head>
 <body>
   <header class="topbar">
     <a href="../" class="back">← 工具箱</a>
     <h1>漫画编辑台</h1>
+    <button id="open-right-drawer" type="button" aria-controls="right-drawer" aria-expanded="false">图层</button>
     <div class="document-actions">
       <button id="new-project" type="button">新建</button>
       <button id="open-project" type="button">打开工程</button>
@@ -30,7 +31,7 @@
         <h2>设置与属性</h2>
         <button id="close-left-drawer" type="button" aria-label="关闭设置侧栏">×</button>
       </div>
-      <section>
+      <section id="paper-settings">
         <div class="section-heading"><h2>页面设置</h2></div>
         <label class="field"><span>名称</span><input id="page-name" maxlength="80"></label>
         <div class="field-grid">
@@ -64,17 +65,15 @@
         </div>
       </div>
       <div id="stage" class="stage">
-        <button class="edge-drawer-button" id="open-left-drawer" type="button" aria-controls="left-drawer" aria-expanded="false">
-          <span>设置</span>
-        </button>
         <div id="canvas-area" class="canvas-area">
           <canvas id="page-canvas" aria-label="拖动图层移动，拖动控制点调整形状"></canvas>
         </div>
-        <button class="edge-drawer-button" id="open-right-drawer" type="button" aria-controls="right-drawer" aria-expanded="false">
-          <span>页面与图层</span>
-        </button>
       </div>
       <div class="stage-footer">
+        <div id="dock" role="group" aria-label="快捷属性" hidden></div>
+        <div id="popover" hidden>
+          <div class="section-heading"><h2 id="tool-title"></h2><button id="dismiss-tool" aria-label="收起属性">×</button></div>
+        </div>
         <output id="status" role="status" aria-live="polite">正在打开编辑台…</output>
         <div class="play-controls" id="play-controls" hidden>
           <button id="preview-back" type="button">上一步</button>
@@ -103,6 +102,7 @@
           </section>
         </div>
       </details>
+      <details class="side-menu" id="paper-menu" hidden><summary>页面设置</summary><div class="side-menu-content"></div></details>
       <details class="side-menu" id="language-menu">
         <summary><span>语言</span><span class="menu-current" id="language-summary"></span></summary>
         <div class="side-menu-content">

@@ -15,7 +15,7 @@ const canvasArea = $('canvas-area');
 const editor = document.querySelector('.editor');
 const topbar = document.querySelector('.topbar');
 const workspace = document.querySelector('.workspace');
-const drawerLayout = matchMedia('(max-width: 1024px), (pointer: coarse)');
+const drawerLayout = matchMedia('(max-width: 1024px), (any-pointer: coarse)');
 let drawer = null;
 let drawerTrigger = null;
 const ctx = canvas.getContext('2d');
@@ -265,6 +265,7 @@ function options(pairs) {
 function selectField(target, key, title, pairs, after, fallback) {
   const choose = makeNode('select');
   choose.replaceChildren(...options(pairs));
+  choose.dataset.property = key;
   choose.value = target[key] ?? fallback;
   choose.addEventListener('change', () => change(() => {
     target[key] = choose.value;
@@ -311,7 +312,8 @@ function renderTextInspector(inspector, current) {
   const set = (key, value) => change(() => { current[key] = value; });
   const format = makeNode('div', 'format-buttons');
   for (const [key, label] of [['bold', '加粗'], ['italic', '斜体'], ['underline', '下划线'], ['strike', '删除线']]) {
-    const control = button(label, () => set(key, !style[key]));
+    const control = button(({bold:'B', italic:'I', underline:'U', strike:'S'})[key], () => set(key, !style[key]), key, label);
+    control.title = label;
     control.setAttribute('aria-pressed', String(style[key]));
     format.append(control);
   }
@@ -331,6 +333,106 @@ function renderTextInspector(inspector, current) {
       grid(textProp('textStroke', '文字描边颜色', 'color'), textProp('textStrokeWidth', '文字描边宽度')),
       grid(textProp('shadowColor', '文字阴影颜色', 'color'), textProp('shadowBlur', '阴影模糊')),
       grid(textProp('shadowX', '阴影偏移 X'), textProp('shadowY', '阴影偏移 Y'))));
+}
+
+let tool = null;
+let dockLayer = null;
+function syncDockLayout() {
+  const mobile = drawerLayout.matches;
+  $('paper-menu').hidden = !mobile;
+  $('page-menu').open = !mobile;
+  const paper = $('paper-settings');
+  if (mobile) {
+    $('paper-menu').lastElementChild.append(paper);
+    $('popover').append($('inspector'));
+  } else {
+    $('left-drawer').append(paper, $('inspector'));
+  }
+  showTool(null);
+}
+
+// Each menu exposes the original inspector inputs, preserving undo and live editing.
+const groups = {
+  content: ['编辑文字', 'M4 5h10M4 10h6M4 15h3M10 20l1-4 9-9 3 3-9 9z'],
+  size: ['字号', 'M2 6h12M8 6v14M15 11h7M18.5 11v9M5 20h6', 'fontSize'],
+  ink: ['文字颜色', 'M6 16l6-13 6 13M8 12h8M3 21h18', 'textColor'],
+  face: ['字体', 'Aa', 'font'],
+  fill: ['底色', 'M4 2l13 13M10 5l-8 8 8 8 8-8zM21 16q-4 6 0 6t0-6', 'fill'],
+  border: ['边框', 'M3 4h18v16H3zM7 8h10v8H7z', 'stroke strokeWidth'],
+  shape: ['气泡形状', 'M8 4h8a6 6 0 016 6v2a6 6 0 01-6 6H9l-5 4 1-5A6 6 0 012 12v-2a6 6 0 016-6z', 'shape corner'],
+  tail: ['气泡尾巴', 'M2 4h6Q8 14 20 21Q14 10 15 4h7', 'tail tailAnchor tailWidth tailX tailY tailBend'],
+  align: ['排版与对齐', 'M3 5h18M6 10h12M3 15h18M6 20h12', 'align vAlign'],
+  space: ['字距与行距', 'M3 6h18M3 18h18M9 10l-3 2 3 2M15 10l3 2-3 2M6 12h12', 'tracking lineHeight'],
+  effect: ['文字效果', 'M10 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2zM19 2v6M16 5h6'],
+  crop: ['图片缩放与裁切', 'M3 2v16h18M1 6h16v16M10 14L22 2M16 2h6v6', 'zoom offsetX offsetY fit'],
+  move: ['调整框内图片', 'M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3'],
+  rotate: ['旋转', 'M4 10a8 8 0 118 10M4 4v6h6', 'rotation'],
+  geometry: ['位置与尺寸', 'M3 3h18v18H3zM7 17L17 7M11 7h6v6M7 11v6h6', 'x y w h'],
+  more: ['全部属性', '•••']
+};
+
+function showTool(key) {
+  tool = key;
+  $('popover').hidden = !key;
+  for (const item of $('dock').children) {
+    if (item.dataset.tool) item.setAttribute('aria-expanded', String(item.dataset.tool === key));
+  }
+  if (!key) return;
+  const [title,, properties = ''] = groups[key];
+  const panel = $('inspector');
+  $('tool-title').textContent = key === 'more' ? panel.querySelector('h2').textContent : title;
+  for (const field of panel.querySelectorAll('.field')) {
+    const input = field.querySelector('input,textarea,select');
+    field.hidden = !(key === 'more' || (key === 'content' && input.id === 'text-content') ||
+      (key === 'align' && input.type === 'checkbox') || (key === 'effect' && field.closest('details')) ||
+      (input.id !== 'text-content' && properties.split(' ').includes(input.dataset.property)));
+  }
+  for (const node of panel.children) {
+    node.hidden = node.matches('.section-heading') ||
+      (key !== 'more' && !node.matches('.field:not([hidden])') && !node.querySelector('.field:not([hidden])') &&
+      !(key === 'crop' && node.matches('button,p')));
+    if (key === 'effect' && node.matches('details')) node.open = true;
+  }
+  $('popover').scrollTop = 0;
+}
+
+function renderDock() {
+  const dock = $('dock');
+  const layer = activeLayer();
+  dock.hidden = !drawerLayout.matches || preview !== null || selection.length !== 1;
+  if (dock.hidden || dockLayer !== layer) {
+    showTool(null);
+    dock.scrollLeft = 0;
+    dockLayer = layer;
+  }
+  if (dock.hidden) return;
+  const order = {
+    bubble: 'content size ink fill border tail shape format face align space effect geometry more',
+    text: 'content size face ink format align space effect rotate geometry more',
+    image: 'move crop border geometry rotate more'
+  };
+  const buttons = [];
+  for (const key of order[layer.kind].split(' ')) {
+    if (key === 'format') {
+      buttons.push(...$('inspector').querySelectorAll('.format-buttons button'));
+      continue;
+    }
+    const [title, icon] = groups[key];
+    const item = button('', () => {
+      if (key === 'move') { showTool(null); return $('edit-image').click(); }
+      showTool(tool === key ? null : key);
+      if (tool === 'content') $('text-content').focus();
+    }, '', title);
+    item.title = title;
+    if (icon.startsWith('M')) item.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + icon + '"/></svg>';
+    else item.textContent = icon;
+    if (key === 'move') item.setAttribute('aria-pressed', String(imageEditId === layer.id));
+    else item.dataset.tool = key;
+    buttons.push(item);
+  }
+  dock.setAttribute('aria-label', $('inspector').querySelector('h2').textContent);
+  dock.replaceChildren(...buttons);
+  showTool(tool);
 }
 
 function renderInspector() {
@@ -412,6 +514,7 @@ function render() {
   $('preview-next').disabled = preview === page.order.length && project.pages.indexOf(page) === project.pages.length - 1;
   $('dimensions').textContent = page.width + ' × ' + page.height + ' px';
   renderInspector();
+  renderDock();
   updateImageTools();
   draw();
 }
@@ -850,7 +953,7 @@ function updateEditorAccess() {
     const panel = $(side + '-drawer');
     const active = modal && drawer === side;
     panel.inert = busy || (drawerLayout.matches && !active);
-    $('open-' + side + '-drawer').setAttribute('aria-expanded', String(active));
+    $('open-' + side + '-drawer')?.setAttribute('aria-expanded', String(active));
     if (active) {
       panel.setAttribute('role', 'dialog');
       panel.setAttribute('aria-modal', 'true');
@@ -866,6 +969,7 @@ function updateEditorAccess() {
 
 function openDrawer(side, trigger = $('open-' + side + '-drawer'), focusHeading = true) {
   if (!drawerLayout.matches) return;
+  showTool(null);
   drawer = side;
   drawerTrigger = trigger;
   editor.dataset.drawer = side;
@@ -886,7 +990,7 @@ function closeDrawer(restoreFocus = true) {
 function focusText(select = false) {
   const control = $('text-content');
   if (!control) return;
-  if (drawerLayout.matches) openDrawer('left', $('open-left-drawer'), false);
+  if (drawerLayout.matches) showTool('content');
   control.focus();
   if (select) control.select();
 }
@@ -988,12 +1092,25 @@ function nameFile(label) {
 
 function bind() {
   for (const side of ['left', 'right']) {
-    on('open-' + side + '-drawer', 'click', event => openDrawer(side, event.currentTarget));
+    if (side === 'right') on('open-' + side + '-drawer', 'click', event => openDrawer(side, event.currentTarget));
     on('close-' + side + '-drawer', 'click', () => closeDrawer());
   }
   on('drawer-backdrop', 'click', () => closeDrawer());
+  syncDockLayout();
+  on('dismiss-tool', 'click', () => showTool(null));
+  document.addEventListener('pointerdown', event => {
+    if (tool && !event.target.closest('#dock, #popover')) showTool(null);
+  });
+  document.addEventListener('keydown', event => {
+    if (tool && event.key === 'Escape') {
+      event.stopImmediatePropagation();
+      showTool(null);
+    }
+  }, true);
   drawerLayout.addEventListener('change', () => {
     if (!drawerLayout.matches) closeDrawer(false);
+    syncDockLayout();
+    if (project) render();
     updateEditorAccess();
     draw();
   });

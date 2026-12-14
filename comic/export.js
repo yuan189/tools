@@ -1,0 +1,119 @@
+import { clamp, bubbleBounds, drawBubble, drawPage, makeCanvas, png, textRect } from './render.js';
+
+const encoder = new TextEncoder();
+const crcTable = new Uint32Array(256).map((_, index) => {
+  let value = index;
+  for (let bit = 0; bit < 8; bit++) value = (value >>> 1) ^ (value & 1 ? 0xedb88320 : 0);
+  return value;
+});
+
+function crc32(bytes) {
+  let crc = 0xffffffff;
+  for (const byte of bytes) crc = (crc >>> 8) ^ crcTable[(crc ^ byte) & 255];
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function header(size, entries) {
+  const buffer = new ArrayBuffer(size);
+  const view = new DataView(buffer);
+  for (const [offset, value, bits] of entries) {
+    if (bits === 32) view.setUint32(offset, value, true);
+    else view.setUint16(offset, value, true);
+  }
+  return buffer;
+}
+
+async function zip(files) {
+  const local = [];
+  const central = [];
+  let offset = 0;
+  let indexSize = 0;
+  if (files.length > 65535) throw new Error('素材包内的文件过多');
+  for (const [name, blob] of files) {
+    const path = encoder.encode(name);
+    const size = blob.size;
+    const crc = crc32(new Uint8Array(await blob.arrayBuffer()));
+    if (offset + 30 + path.length + size > 0xffffffff) throw new Error('素材包超过 4 GB');
+    local.push(header(30, [
+      [0, 0x04034b50, 32], [4, 20], [6, 0x800], [12, 33], [14, crc, 32],
+      [18, size, 32], [22, size, 32], [26, path.length]
+    ]), path, blob);
+    central.push(header(46, [
+      [0, 0x02014b50, 32], [4, 20], [6, 20], [8, 0x800], [14, 33], [16, crc, 32],
+      [20, size, 32], [24, size, 32], [28, path.length], [42, offset, 32]
+    ]), path);
+    offset += 30 + path.length + size;
+    indexSize += 46 + path.length;
+  }
+  if (offset + indexSize + 22 > 0xffffffff) throw new Error('素材包超过 4 GB');
+  return new Blob([...local, ...central, header(22, [
+    [0, 0x06054b50, 32], [8, files.length], [10, files.length], [12, indexSize, 32], [16, offset, 32]
+  ])], { type: 'application/zip' });
+}
+
+export function download(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+export function pagePng(page, project, images, locale, baseOnly = false) {
+  const surface = makeCanvas(page.width, page.height);
+  drawPage(surface.getContext('2d'), page, project, images, { locale, baseOnly });
+  return png(surface);
+}
+
+export async function gamePackage(project, images, data) {
+  const locale = project.locales[0];
+  const fonts = {};
+  const pages = [];
+  const files = [];
+  const translations = [['keys', ...project.locales]];
+  for (const [id, font] of Object.entries(project.fonts)) {
+    if (!project.pages.some(page => page.layers.some(layer => layer.font === id))) continue;
+    const path = 'fonts/' + id + '.' + font.extension;
+    fonts[id] = { name: font.name, file: path };
+    files.push([path, await (await fetch(data.get(id))).blob()]);
+  }
+  for (const page of project.pages) {
+    const baseImage = 'pages/' + page.id + '.png';
+    files.push([baseImage, await pagePng(page, project, images, locale, true)]);
+    const bubbles = [];
+    for (const layer of page.layers.filter(item => item.kind === 'bubble')) {
+      const image = 'bubbles/' + layer.id + '.png';
+      const full = bubbleBounds(layer);
+      const x = clamp(Math.floor(full.x), 0, page.width - 1);
+      const y = clamp(Math.floor(full.y), 0, page.height - 1);
+      const bounds = { x, y,
+        w: Math.max(1, Math.min(page.width, Math.ceil(full.x + full.w)) - x),
+        h: Math.max(1, Math.min(page.height, Math.ceil(full.y + full.h)) - y)
+      };
+      const surface = makeCanvas(bounds.w, bounds.h);
+      const ctx = surface.getContext('2d');
+      ctx.translate(-bounds.x, -bounds.y);
+      drawBubble(ctx, layer, locale, locale, project.fonts, false);
+      files.push([image, await png(surface)]);
+      const rect = textRect(layer);
+      bubbles.push({
+        id: layer.id, image, bounds,
+        text_rect: { ...rect, x: rect.x + layer.x, y: rect.y + layer.y },
+        font: layer.font || null, font_size: layer.fontSize, text_color: layer.textColor,
+        text_alignment: layer.align
+      });
+      translations.push([layer.id, ...project.locales.map(language => layer.texts[language] || '')]);
+    }
+    pages.push({
+      id: page.id, title: page.name, width: page.width, height: page.height,
+      base_image: baseImage, bubbles, reveal_order: page.order
+    });
+  }
+  const csv = translations.map(row => row.map(value => '"' + value.replaceAll('"', '""') + '"').join(',')).join('\r\n');
+  files.push(['dialogue.csv', new Blob([csv], { type: 'text/csv;charset=utf-8' })]);
+  files.push(['comic.json', new Blob([JSON.stringify({
+    version: 1, default_locale: locale, locales: project.locales, dialogue: 'dialogue.csv', fonts, pages
+  }, null, 2)], { type: 'application/json' })]);
+  return zip(files);
+}

@@ -1,0 +1,755 @@
+import { clamp, drawPage, imagePath, panelCorners } from './render.js';
+import { download, gamePackage, pagePng } from './export.js';
+import {
+  demoProject, id, loadFont, loadImage, localePattern, makeBubble, makeImage, makePage,
+  makeProject, pack, readCache, readData, validate, writeCache
+} from './project.js';
+
+const $ = key => document.getElementById(key);
+const canvas = $('page-canvas');
+const stage = $('stage');
+const ctx = canvas.getContext('2d');
+const data = new Map();
+const images = new Map();
+const loadedFonts = new Map();
+const past = [];
+const future = [];
+let project;
+let pageId;
+let selected;
+let locale;
+let preview = null;
+let drag;
+let manualSaveTimer;
+let busy = false;
+
+const currentPage = () => project.pages.find(page => page.id === pageId) || project.pages[0];
+const activeLayer = () => currentPage().layers.find(layer => layer.id === selected);
+const status = message => { $('status').textContent = message; };
+const snapshot = () => structuredClone({ project, pageId, selected, locale });
+const round = number => Math.round(number * 1000) / 1000;
+const labelFor = language => {
+  const names = { zh_CN: '简体中文', zh_TW: '繁體中文', en: 'English', ja: '日本語', ko: '한국어' };
+  return names[language] || language;
+};
+
+function autoSave() {
+  clearTimeout(manualSaveTimer);
+  manualSaveTimer = setTimeout(async () => {
+    try {
+      await writeCache(pack(project, data));
+    } catch {
+      status('浏览器自动保存不可用，请下载工程文件。');
+    }
+  }, 500);
+}
+
+function remember(previous) {
+  past.push(previous);
+  if (past.length > 60) past.shift();
+  future.length = 0;
+  autoSave();
+}
+
+function change(update, message) {
+  remember(snapshot());
+  update();
+  if (message) status(message);
+  render();
+}
+
+function restore(state) {
+  ({ project, pageId, selected, locale } = state);
+  preview = null;
+  autoSave();
+  render();
+}
+
+function undo() {
+  if (busy || drag || !past.length) return;
+  future.push(snapshot());
+  restore(past.pop());
+  status('已撤销');
+}
+
+function redo() {
+  if (busy || drag || !future.length) return;
+  past.push(snapshot());
+  restore(future.pop());
+  status('已重做');
+}
+
+function chooseLayer(layerId) {
+  preview = null;
+  selected = layerId;
+  render();
+}
+
+function choosePage(page) {
+  pageId = page.id;
+  selected = null;
+  preview = null;
+  render();
+}
+
+function makeNode(tag, className, content) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (content !== undefined) node.textContent = content;
+  return node;
+}
+
+function button(label, fn, className, ariaLabel) {
+  const element = makeNode('button', className, label);
+  element.type = 'button';
+  if (ariaLabel) element.setAttribute('aria-label', ariaLabel);
+  element.addEventListener('click', fn);
+  return element;
+}
+
+function entry(label, kind, current, onClick) {
+  const element = button('', onClick, 'entry');
+  element.setAttribute('aria-current', String(current));
+  element.title = label;
+  element.append(makeNode('span', 'item-kind', kind), makeNode('span', '', label));
+  return element;
+}
+
+function shiftList(list, index, direction) {
+  const target = index + direction;
+  if (index < 0 || target < 0 || target >= list.length) return;
+  [list[index], list[target]] = [list[target], list[index]];
+}
+
+function renderLists() {
+  const page = currentPage();
+  const current = activeLayer();
+  const currentIndex = page.layers.indexOf(current);
+  const pageIndex = project.pages.indexOf(page);
+  $('pages').replaceChildren(...project.pages.map((item, index) =>
+    entry(item.name, String(index + 1).padStart(2, '0'), item === page, () => choosePage(item))));
+  $('layers').replaceChildren(...[...page.layers].reverse().map(item => {
+    const itemEntry = entry(item.name, item.kind === 'image' ? '分镜' : '对白', item === current, () => chooseLayer(item.id));
+    itemEntry.dataset.layer = item.id;
+    return itemEntry;
+  }));
+  if (!page.layers.length) $('layers').append(makeNode('p', 'empty', '导入图片或添加气泡。'));
+  $('layer-count').textContent = page.layers.length + ' 层';
+  $('delete-layer').disabled = !current;
+  $('layer-front').disabled = !current || page.layers[currentIndex + 1]?.kind !== current.kind;
+  $('layer-back').disabled = !current || page.layers[currentIndex - 1]?.kind !== current.kind;
+  $('delete-page').disabled = project.pages.length < 2;
+  $('page-up').disabled = pageIndex <= 0;
+  $('page-down').disabled = pageIndex >= project.pages.length - 1;
+  $('sync-order').disabled = page.order.length < 2;
+  $('dialogue-order').replaceChildren(...page.order.map((key, index) => {
+    const item = page.layers.find(layer => layer.id === key);
+    const row = makeNode('li', 'order-row');
+    const up = button('↑', () => change(() => shiftList(page.order, index, -1)), '', '对白上移');
+    const down = button('↓', () => change(() => shiftList(page.order, index, 1)), '', '对白下移');
+    up.disabled = index === 0;
+    down.disabled = index === page.order.length - 1;
+    const title = item.texts[locale] || item.texts[project.locales[0]] || item.name;
+    const dialogueEntry = entry(title, String(index + 1), item === current, () => chooseLayer(item.id));
+    dialogueEntry.dataset.dialogue = item.id;
+    row.append(dialogueEntry, up, down);
+    return row;
+  }));
+  if (!page.order.length) $('dialogue-order').append(makeNode('li', 'empty', '本页还没有对白。'));
+}
+
+function field(label, input) {
+  const node = makeNode('label', 'field');
+  node.append(makeNode('span', '', label), input);
+  return node;
+}
+
+function inputField(target, key, title, type, min, max) {
+  const input = makeNode(type === 'textarea' ? 'textarea' : 'input');
+  if (type !== 'textarea') input.type = type;
+  if (type === 'number') {
+    input.min = min;
+    input.max = max;
+  } else if (type !== 'color') {
+    input.maxLength = type === 'textarea' ? 4000 : 80;
+  }
+  input.value = target[key] ?? '';
+  input.addEventListener('change', () => {
+    const value = type === 'number' ? clamp(Math.round(input.valueAsNumber || 0), min, max) : input.value;
+    if (target[key] === value) return;
+    remember(snapshot());
+    target[key] = value;
+    if (type === 'number') input.value = value;
+    const layer = activeLayer();
+    if (layer) {
+      const layerEntry = $('layers').querySelector('[data-layer="' + layer.id + '"]');
+      const dialogueEntry = $('dialogue-order').querySelector('[data-dialogue="' + layer.id + '"]');
+      if (layerEntry) layerEntry.lastElementChild.textContent = layerEntry.title = layer.name;
+      if (dialogueEntry) {
+        dialogueEntry.lastElementChild.textContent = dialogueEntry.title =
+          layer.texts[locale] || layer.texts[project.locales[0]] || layer.name;
+      }
+    }
+    $('undo').disabled = false;
+    $('redo').disabled = true;
+    draw();
+  });
+  return field(title, input);
+}
+
+function options(pairs) {
+  return pairs.map(([key, label]) => {
+    const option = makeNode('option', '', label);
+    option.value = key;
+    return option;
+  });
+}
+
+function selectField(target, key, title, pairs, after) {
+  const choose = makeNode('select');
+  choose.replaceChildren(...options(pairs));
+  choose.value = target[key];
+  choose.addEventListener('change', () => change(() => {
+    target[key] = choose.value;
+    after?.();
+  }));
+  return field(title, choose);
+}
+
+function grid(...children) {
+  const wrapper = makeNode('div', 'field-grid');
+  wrapper.append(...children);
+  return wrapper;
+}
+
+function renderInspector() {
+  const current = activeLayer();
+  const inspector = $('inspector');
+  const heading = makeNode('div', 'section-heading');
+  heading.append(makeNode('h2', '', current?.kind === 'bubble' ? '气泡属性' : current ? '分镜属性' : '图层属性'));
+  inspector.replaceChildren(heading);
+  if (!current) {
+    inspector.append(makeNode('p', 'empty', '在画布或图层列表中选中一层。'));
+    return;
+  }
+
+  const prop = (key, title, min, max) => inputField(current, key, title, 'number', min, max);
+  inspector.append(inputField(current, 'name', '图层名称', 'text'),
+    grid(prop('x', 'X', -8192, 8192), prop('y', 'Y', -8192, 8192)),
+    grid(prop('w', '宽度', 24, 4096), prop('h', '高度', 24, 4096)));
+
+  if (current.kind === 'image') {
+    inspector.append(grid(prop('rotation', '旋转 °', -180, 180), prop('zoom', '图片缩放 %', 10, 500)),
+      grid(prop('offsetX', '裁切偏移 X', -8192, 8192), prop('offsetY', '裁切偏移 Y', -8192, 8192)),
+      selectField(current, 'fit', '填充方式', [['cover', '填满裁切框'], ['contain', '显示整张图片']]),
+      grid(inputField(current, 'stroke', '边框颜色', 'color'), prop('strokeWidth', '边框宽度', 0, 40)),
+      makeNode('p', 'empty', '拖动四个控制点可调整分镜边缘。'),
+      button('重置裁切框', () => change(() => { current.corners = panelCorners.map(point => [...point]); }), 'wide'));
+    return;
+  }
+
+  const translation = inputField(current.texts, locale, labelFor(locale) + '对白', 'textarea');
+  if (locale !== project.locales[0]) translation.querySelector('textarea').placeholder = '留空时使用默认语言';
+  inspector.append(translation,
+    selectField(current, 'font', '字体', [['', '系统默认'], ...Object.entries(project.fonts).map(([key, font]) => [key, font.name])]),
+    grid(prop('fontSize', '字号', 8, 240), prop('padding', '文字内边距', 0, 400)),
+    selectField(current, 'align', '文字对齐', [['left', '左对齐'], ['center', '居中'], ['right', '右对齐']]),
+    selectField(current, 'shape', '气泡形状', [['rounded', '外凸圆角'], ['inset', '内凹圆角'], ['square', '直角'], ['ellipse', '椭圆']]),
+    grid(prop('corner', '圆角大小', 0, 400), prop('strokeWidth', '描边宽度', 0, 40)),
+    grid(inputField(current, 'fill', '底色', 'color'), inputField(current, 'stroke', '描边颜色', 'color')),
+    inputField(current, 'textColor', '文字颜色', 'color'),
+    selectField(current, 'tail', '尾巴位置', [['bottom', '下'], ['top', '上'], ['left', '左'], ['right', '右'], ['none', '无']], () => setTailTip(current)));
+  if (current.tail !== 'none') {
+    inspector.append(grid(prop('tailAnchor', '尾巴起点 %', 0, 100), prop('tailWidth', '尾巴宽度', 0, 400)),
+      grid(prop('tailX', '尾尖 X', -4096, 8192), prop('tailY', '尾尖 Y', -4096, 8192)));
+  }
+}
+
+function setTailTip(layer) {
+  const { tail, w, h } = layer;
+  layer.tailX = tail === 'left' ? -50 : tail === 'right' ? w + 50 : Math.round(w * .82);
+  layer.tailY = tail === 'top' ? -50 : tail === 'bottom' ? h + 50 : Math.round(h * .82);
+}
+
+function render() {
+  const page = currentPage();
+  renderLists();
+  $('language').replaceChildren(...options(project.locales.map(key => [key, labelFor(key)])));
+  $('language').value = locale;
+  $('page-name').value = page.name;
+  $('page-width').value = page.width;
+  $('page-height').value = page.height;
+  $('page-color').value = page.color;
+  $('undo').disabled = !past.length;
+  $('redo').disabled = !future.length;
+  $('preview').textContent = preview === null ? '播放预览' : '结束预览';
+  $('preview').setAttribute('aria-pressed', String(preview !== null));
+  $('play-controls').hidden = preview === null;
+  $('preview-step').textContent = (preview ?? 0) + ' / ' + page.order.length;
+  $('preview-back').disabled = preview === 0 && project.pages.indexOf(page) === 0;
+  $('preview-next').disabled = preview === page.order.length && project.pages.indexOf(page) === project.pages.length - 1;
+  $('dimensions').textContent = page.width + ' × ' + page.height + ' px';
+  renderInspector();
+  draw();
+}
+
+function projectPoint(layer, x, y) {
+  const angle = (layer.rotation || 0) * Math.PI / 180;
+  return [layer.x + x * Math.cos(angle) - y * Math.sin(angle), layer.y + x * Math.sin(angle) + y * Math.cos(angle)];
+}
+
+function layerPoint(layer, x, y) {
+  const angle = -(layer.rotation || 0) * Math.PI / 180;
+  const dx = x - layer.x;
+  const dy = y - layer.y;
+  return [dx * Math.cos(angle) - dy * Math.sin(angle), dx * Math.sin(angle) + dy * Math.cos(angle)];
+}
+
+function handles(layer) {
+  if (layer.kind === 'image') {
+    return layer.corners.map(([x, y], key) => ({ key, point: projectPoint(layer, x * layer.w, y * layer.h) }))
+      .concat({ key: 'size', point: projectPoint(layer, layer.w, layer.h / 2) });
+  }
+  const points = [{ key: 'size', point: projectPoint(layer, layer.w, layer.h) }];
+  if (layer.tail !== 'none') points.push({ key: 'tail', point: projectPoint(layer, layer.tailX, layer.tailY) });
+  return points;
+}
+
+function draw() {
+  if (!project) return;
+  const page = currentPage();
+  const availableWidth = Math.max(100, stage.clientWidth - 34);
+  const availableHeight = Math.max(100, stage.clientHeight - 34);
+  const scale = Math.min(availableWidth / page.width, availableHeight / page.height);
+  const width = Math.max(1, Math.round(scale * page.width));
+  const height = Math.max(1, Math.round(scale * page.height));
+  const density = Math.min(window.devicePixelRatio || 1, 2);
+  const pixelWidth = Math.round(width * density);
+  const pixelHeight = Math.round(height * density);
+  if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+    canvas.width = pixelWidth;
+    canvas.height = pixelHeight;
+    canvas.style.width = width + 'px';
+    canvas.style.height = height + 'px';
+  }
+  ctx.setTransform(canvas.width / page.width, 0, 0, canvas.height / page.height, 0, 0);
+  drawPage(ctx, page, project, images, { locale, visible: preview === null ? null : new Set(page.order.slice(0, preview)) });
+  const layer = activeLayer();
+  if (!layer || preview !== null) return;
+
+  const points = layer.kind === 'image' ? layer.corners : panelCorners;
+  ctx.beginPath();
+  points.forEach(([x, y], index) => {
+    const position = projectPoint(layer, x * layer.w, y * layer.h);
+    if (index) ctx.lineTo(...position);
+    else ctx.moveTo(...position);
+  });
+  ctx.closePath();
+  ctx.lineWidth = 1.5 / scale;
+  ctx.strokeStyle = '#fff1ce';
+  ctx.stroke();
+  ctx.setLineDash([5 / scale, 4 / scale]);
+  ctx.strokeStyle = '#d65a30';
+  ctx.stroke();
+  ctx.setLineDash([]);
+  for (const { key, point: [x, y] } of handles(layer)) {
+    const r = 5 / scale;
+    ctx.fillStyle = key === 'size' ? '#aa3e23' : '#fff7e7';
+    ctx.strokeStyle = '#aa3e23';
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    ctx.strokeRect(x - r, y - r, r * 2, r * 2);
+  }
+}
+
+function eventPoint(event) {
+  const bounds = canvas.getBoundingClientRect();
+  const page = currentPage();
+  return [(event.clientX - bounds.left) * page.width / bounds.width,
+    (event.clientY - bounds.top) * page.height / bounds.height];
+}
+
+function hitLayer(x, y) {
+  const page = currentPage();
+  return [...page.layers].reverse().find(layer => {
+    const [localX, localY] = layerPoint(layer, x, y);
+    if (layer.kind === 'bubble') return localX >= 0 && localX <= layer.w && localY >= 0 && localY <= layer.h;
+    ctx.save();
+    ctx.resetTransform();
+    const hit = ctx.isPointInPath(imagePath(layer), localX, localY);
+    ctx.restore();
+    return hit;
+  });
+}
+
+canvas.addEventListener('pointerdown', event => {
+  if (!project || busy || drag || (event.pointerType === 'mouse' && event.button !== 0)) return;
+  if (preview !== null) {
+    stepPreview(1);
+    return;
+  }
+  const [x, y] = eventPoint(event);
+  const current = activeLayer();
+  const hitRadius = (event.pointerType === 'touch' ? 14 : 9) * currentPage().width / canvas.getBoundingClientRect().width;
+  const handle = current && handles(current).map(handle => ({
+    ...handle, distance: Math.hypot(handle.point[0] - x, handle.point[1] - y)
+  })).sort((a, b) => a.distance - b.distance).find(item => item.distance <= hitRadius);
+  const layer = handle ? current : hitLayer(x, y);
+  if (!layer) {
+    chooseLayer(null);
+    return;
+  }
+  chooseLayer(layer.id);
+  drag = { layer, original: structuredClone(layer), x, y, key: handle?.key ?? 'move', before: snapshot(), pointer: event.pointerId };
+  canvas.setPointerCapture(event.pointerId);
+  canvas.style.cursor = 'grabbing';
+});
+
+canvas.addEventListener('pointermove', event => {
+  if (!drag || drag.pointer !== event.pointerId) return;
+  const [x, y] = eventPoint(event);
+  const { layer, original, key } = drag;
+  const [dx, dy] = layerPoint(original, x, y);
+  const [startX, startY] = layerPoint(original, drag.x, drag.y);
+  if (Math.hypot(x - drag.x, y - drag.y) < 1 && !drag.edited) return;
+  drag.edited = true;
+
+  if (key === 'move') {
+    layer.x = clamp(Math.round(original.x + x - drag.x), -8192, 8192);
+    layer.y = clamp(Math.round(original.y + y - drag.y), -8192, 8192);
+  } else if (key === 'size') {
+    layer.w = clamp(Math.round(original.w + dx - startX), 24, 4096);
+    layer.h = clamp(Math.round(original.h + dy - startY), 24, 4096);
+    if (layer.kind === 'bubble') {
+      layer.tailX = clamp(Math.round(original.tailX + (layer.w - original.w) * original.tailAnchor / 100), -4096, 8192);
+      layer.tailY = clamp(Math.round(original.tailY + (layer.h - original.h) * (original.tail === 'bottom' ? 1 : .5)), -4096, 8192);
+    }
+  } else if (key === 'tail') {
+    layer.tailX = clamp(Math.round(original.tailX + dx - startX), -4096, 8192);
+    layer.tailY = clamp(Math.round(original.tailY + dy - startY), -4096, 8192);
+  } else {
+    layer.corners[key] = [round(clamp(original.corners[key][0] + (dx - startX) / layer.w, 0, 1)),
+      round(clamp(original.corners[key][1] + (dy - startY) / layer.h, 0, 1))];
+  }
+  draw();
+});
+
+function endDrag(event, cancelled) {
+  if (!drag || event.pointerId !== drag.pointer) return;
+  if (cancelled) Object.assign(drag.layer, drag.original);
+  else if (drag.edited) remember(drag.before);
+  drag = null;
+  canvas.style.cursor = '';
+  render();
+}
+
+canvas.addEventListener('pointerup', event => endDrag(event, false));
+canvas.addEventListener('pointercancel', event => endDrag(event, true));
+canvas.addEventListener('lostpointercapture', event => endDrag(event, true));
+
+function stepPreview(direction) {
+  if (preview === null) return;
+  const page = currentPage();
+  const step = preview + direction;
+  if (step >= 0 && step <= page.order.length) {
+    preview = step;
+  } else {
+    const nextPage = project.pages[project.pages.indexOf(page) + direction];
+    if (!nextPage) return;
+    pageId = nextPage.id;
+    selected = null;
+    preview = direction === 1 ? 0 : nextPage.order.length;
+  }
+  render();
+}
+
+async function install(bundle) {
+  validate(bundle);
+  const newImages = new Map();
+  const newFonts = new Map();
+  try {
+    for (const [key, value] of Object.entries(bundle.data)) {
+      if (value.startsWith('data:image/')) newImages.set(key, await loadImage(value));
+      else if (Object.hasOwn(bundle.project.fonts, key)) newFonts.set(key, await loadFont(key, value));
+    }
+  } catch (error) {
+    for (const face of newFonts.values()) document.fonts.delete(face);
+    throw error;
+  }
+  for (const face of loadedFonts.values()) document.fonts.delete(face);
+  loadedFonts.clear();
+  for (const [key, value] of newFonts) loadedFonts.set(key, value);
+  data.clear();
+  images.clear();
+  for (const [key, value] of Object.entries(bundle.data)) data.set(key, value);
+  for (const [key, image] of newImages) images.set(key, image);
+  project = bundle.project;
+  locale = project.locales[0];
+  pageId = project.pages[0].id;
+  selected = null;
+  preview = null;
+  past.length = 0;
+  future.length = 0;
+  autoSave();
+  render();
+}
+
+function setEditorBusy(value) {
+  for (const region of ['.left', '.right', '.stage', '.toolbar', '.play-controls']) {
+    document.querySelector(region).inert = value;
+  }
+}
+
+async function run(work) {
+  if (busy || !project) return;
+  busy = true;
+  setEditorBusy(true);
+  try {
+    await work();
+  } catch (error) {
+    status(error.message || '操作失败');
+  } finally {
+    busy = false;
+    setEditorBusy(false);
+  }
+}
+
+async function importImages(files) {
+  if (!files.length) return;
+  const target = currentPage().id;
+  status('正在导入分镜…');
+  const ready = [];
+  for (const file of files) {
+    try {
+      const raw = await readData(file);
+      if (!/^data:image\/(png|jpeg|webp|avif|gif|bmp|x-ms-bmp);base64,/i.test(raw)) continue;
+      ready.push([file, raw, await loadImage(raw)]);
+    } catch {
+      continue;
+    }
+  }
+  if (!ready.length) throw new Error('没有可读取的图片。支持 PNG、JPEG、WebP、AVIF、GIF 和 BMP。');
+  change(() => {
+    const destination = project.pages.find(page => page.id === target);
+    if (!destination) return;
+    for (const [index, [file, raw, bitmap]] of ready.entries()) {
+      const key = id('art');
+      data.set(key, raw);
+      images.set(key, bitmap);
+      const ratio = Math.min(destination.width * .86 / bitmap.naturalWidth, destination.height * .58 / bitmap.naturalHeight);
+      const width = Math.max(24, Math.round(bitmap.naturalWidth * ratio));
+      const height = Math.max(24, Math.round(bitmap.naturalHeight * ratio));
+      const layer = makeImage(key, file.name.slice(0, 80),
+        Math.round((destination.width - width) / 2) + (index % 6) * 12,
+        Math.round((destination.height - height) / 2) + (index % 6) * 12, width, height);
+      const bubbleIndex = destination.layers.findIndex(item => item.kind === 'bubble');
+      destination.layers.splice(bubbleIndex < 0 ? destination.layers.length : bubbleIndex, 0, layer);
+      if (target === currentPage().id) selected = layer.id;
+    }
+    preview = null;
+  }, '已导入 ' + ready.length + ' 张分镜' + (ready.length < files.length ? '，有文件无法读取。' : ''));
+}
+
+async function importFonts(files) {
+  if (!files.length) return;
+  status('正在载入字体…');
+  const entries = [];
+  for (const file of files) {
+    const extension = file.name.split('.').at(-1).toLowerCase();
+    if (!['ttf', 'otf'].includes(extension)) continue;
+    const key = id('font');
+    try {
+      const raw = (await readData(file)).replace(/^data:[^;]*/, 'data:font/' + extension);
+      const face = await loadFont(key, raw);
+      entries.push([key, raw, face, { name: file.name.slice(0, 80), extension }]);
+    } catch {
+      continue;
+    }
+  }
+  if (!entries.length) throw new Error('字体载入失败，请选择可用的 TTF 或 OTF 文件。');
+  change(() => {
+    for (const [key, raw, face, meta] of entries) {
+      data.set(key, raw);
+      loadedFonts.set(key, face);
+      project.fonts[key] = meta;
+    }
+    const layer = activeLayer();
+    if (layer?.kind === 'bubble') layer.font = entries[0][0];
+  }, '已导入 ' + entries.length + ' 个字体' + (entries.length < files.length ? '，有文件无法读取。' : ''));
+}
+
+function on(id, event, handler) {
+  $(id).addEventListener(event, handler);
+}
+
+function filePicker(buttonId, inputId, handler) {
+  on(buttonId, 'click', () => { if (!busy) $(inputId).click(); });
+  on(inputId, 'change', event => {
+    const files = [...event.target.files];
+    event.target.value = '';
+    if (files.length) run(() => handler(files));
+  });
+}
+
+function nameFile(label) {
+  return label.replace(/[\\/:*?"<>|]/g, '_').trim() || 'comic';
+}
+
+function bind() {
+  on('new-project', 'click', () => run(async () => {
+    if (!confirm('新建工程会替换当前自动保存。确认已保留需要的工程文件？')) return;
+    await install({ project: makeProject(), data: {} });
+    status('已新建工程');
+  }));
+  filePicker('open-project', 'project-input', async ([file]) => {
+    const bundle = validate(JSON.parse(await file.text()));
+    if (!confirm('打开此工程并替换当前自动保存？')) return;
+    await install(bundle);
+    status('已打开 ' + file.name);
+  });
+  filePicker('import-images', 'image-input', importImages);
+  filePicker('import-font', 'font-input', importFonts);
+  on('save-project', 'click', () => run(async () => {
+    const json = new Blob([JSON.stringify(pack(project, data))], { type: 'application/json' });
+    download(json, nameFile(project.pages[0].name) + '.comic.json');
+    status('已导出可继续编辑的工程文件。');
+  }));
+  on('export-png', 'click', () => run(async () => {
+    const page = currentPage();
+    status('正在导出 PNG…');
+    const blob = await pagePng(page, structuredClone(project), images, locale);
+    download(blob, nameFile(page.name) + '-' + locale + '.png');
+    status('已导出本页 PNG · ' + labelFor(locale));
+  }));
+  on('export-game', 'click', () => run(async () => {
+    status('正在生成 Godot 素材包…');
+    const source = structuredClone(project);
+    const blob = await gamePackage(source, images, data);
+    download(blob, nameFile(source.pages[0].name) + '-godot.zip');
+    status('已导出 ' + source.pages.length + ' 页 Godot 素材。');
+  }));
+  on('add-page', 'click', () => change(() => {
+    const base = currentPage();
+    const page = { ...makePage(), name: '第 ' + (project.pages.length + 1) + ' 页', width: base.width, height: base.height };
+    project.pages.push(page);
+    pageId = page.id;
+    selected = null;
+    preview = null;
+  }));
+  on('delete-page', 'click', () => {
+    if (project.pages.length < 2) return;
+    change(() => {
+      const index = project.pages.indexOf(currentPage());
+      project.pages.splice(index, 1);
+      pageId = project.pages[Math.min(index, project.pages.length - 1)].id;
+      selected = null;
+      preview = null;
+    }, '已删除页面，可以撤销。');
+  });
+  on('page-up', 'click', () => change(() => shiftList(project.pages, project.pages.indexOf(currentPage()), -1)));
+  on('page-down', 'click', () => change(() => shiftList(project.pages, project.pages.indexOf(currentPage()), 1)));
+  on('add-bubble', 'click', () => change(() => {
+    const page = currentPage();
+    const w = Math.round(page.width * .36);
+    const h = Math.round(page.height * .135);
+    const layer = makeBubble(Math.round(page.width * .32), Math.round(page.height * .38), w, h);
+    layer.fontSize = clamp(Math.round(page.width / 28), 20, 72);
+    page.layers.push(layer);
+    page.order.push(layer.id);
+    preview = null;
+    selected = layer.id;
+  }));
+  on('delete-layer', 'click', () => {
+    if (!activeLayer()) return;
+    change(() => {
+      const page = currentPage();
+      page.layers.splice(page.layers.indexOf(activeLayer()), 1);
+      page.order = page.order.filter(key => key !== selected);
+      selected = null;
+      preview = null;
+    }, '已删除图层，可以撤销。');
+  });
+  for (const [key, direction] of [['layer-front', 1], ['layer-back', -1]]) {
+    on(key, 'click', () => change(() => {
+      const list = currentPage().layers;
+      shiftList(list, list.indexOf(activeLayer()), direction);
+    }));
+  }
+  on('sync-order', 'click', () => change(() => {
+    const page = currentPage();
+    page.order = [...page.layers].reverse().filter(layer => layer.kind === 'bubble').map(layer => layer.id);
+    preview = null;
+  }, '已按图层列表从上到下排列对白。'));
+  for (const [key, prop] of [['page-name', 'name'], ['page-width', 'width'], ['page-height', 'height'], ['page-color', 'color']]) {
+    on(key, 'change', event => {
+      const input = event.target;
+      const value = input.type === 'number' ? clamp(Math.round(input.valueAsNumber || 256), 256, 4096) : input.value;
+      if (currentPage()[prop] !== value) change(() => { currentPage()[prop] = value; });
+      else input.value = value;
+    });
+  }
+  on('language', 'change', event => { locale = event.target.value; render(); });
+  on('add-language', 'click', () => { $('locale-input').value = ''; $('language-dialog').showModal(); });
+  on('cancel-language', 'click', () => $('language-dialog').close());
+  on('language-form', 'submit', event => {
+    event.preventDefault();
+    const input = $('locale-input');
+    try {
+      const raw = input.value.trim().replaceAll('-', '_');
+      if (!localePattern.test(raw)) throw new Error();
+      const code = Intl.getCanonicalLocales(raw.replaceAll('_', '-'))[0].replaceAll('-', '_');
+      if (!project.locales.includes(code)) {
+        change(() => { project.locales.push(code); locale = code; }, '已添加 ' + labelFor(code));
+      } else {
+        locale = code;
+        render();
+      }
+      $('language-dialog').close();
+    } catch {
+      input.setCustomValidity('请输入有效的语言代码，例如 ja 或 zh_TW。');
+      input.reportValidity();
+    }
+  });
+  on('locale-input', 'input', event => event.target.setCustomValidity(''));
+  on('undo', 'click', undo);
+  on('redo', 'click', redo);
+  on('preview', 'click', () => { preview = preview === null ? 0 : null; render(); });
+  on('preview-back', 'click', () => stepPreview(-1));
+  on('preview-next', 'click', () => stepPreview(1));
+  document.addEventListener('keydown', event => {
+    if (event.target.matches('input, textarea, select') || $('language-dialog').open) return;
+    const command = event.ctrlKey || event.metaKey;
+    if (command && event.key.toLowerCase() === 'z') {
+      event.preventDefault();
+      if (event.shiftKey) redo();
+      else undo();
+    } else if (command && event.key.toLowerCase() === 'y') {
+      event.preventDefault();
+      redo();
+    } else if (preview !== null && (event.key === 'ArrowRight' || (event.key === ' ' && !event.target.matches('button')))) {
+      event.preventDefault();
+      stepPreview(1);
+    } else if (preview !== null && event.key === 'ArrowLeft') {
+      event.preventDefault();
+      stepPreview(-1);
+    } else if (preview !== null && event.key === 'Escape') {
+      preview = null;
+      render();
+    }
+  });
+  new ResizeObserver(draw).observe(stage);
+}
+
+async function start() {
+  let saved;
+  try {
+    saved = await readCache();
+    if (saved) await install(saved);
+  } catch {
+    saved = null;
+  }
+  if (!saved) await install(demoProject());
+  bind();
+  status(saved ? '已恢复上次编辑。' : '已载入示例，可新建工程或直接试排。');
+}
+
+start().catch(error => status(error.message || '编辑台加载失败'));

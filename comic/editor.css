@@ -40,7 +40,7 @@ h1 { margin: 0; font-size: 20px; letter-spacing: .045em; }
 .back { display: inline-flex; align-items: center; text-decoration: none; }
 .document-actions, .exports, .row, .dialog-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .exports { margin-left: auto; }
-.editor { display: grid; grid-template-columns: 224px minmax(0, 1fr) 258px; height: calc(100dvh - 64px); min-height: 480px; }
+.editor { display: grid; grid-template-columns: 258px minmax(0, 1fr) 224px; height: calc(100dvh - 64px); min-height: 480px; }
 aside { overflow: auto; font-size: 13px; scrollbar-width: thin; background: var(--paper); }
 .left { border-right: 1px solid var(--line); }
 .right { border-left: 1px solid var(--line); }
@@ -68,6 +68,7 @@ h2 { font-size: 14px; margin: 0; }
   min-height: 0; min-width: 0; position: relative; display: grid; place-items: center; overflow: hidden;
   background: radial-gradient(circle, #b7ac9c 0.8px, transparent 1px) 0 0 / 17px 17px, #e8e3d8;
 }
+.canvas-area { width: 100%; height: 100%; min-width: 0; min-height: 0; display: grid; place-items: center; overflow: hidden; }
 #page-canvas { display: block; background: #fff; box-shadow: 0 14px 34px #39301e31, 0 0 0 1px #34271636; touch-action: none; cursor: default; }
 .stage-footer { justify-content: space-between; min-height: 39px; border-top: 1px solid #dcd4c7; color: #5d5448; font-size: 12px; }
 .play-controls { display: flex; align-items: center; gap: 6px; }
@@ -89,7 +90,7 @@ dialog h2 { margin: 0 0 14px; }
 dialog::backdrop { background: #1c1710a1; }
 .dialog-actions { justify-content: end; margin-top: 14px; }
 @media (max-width: 950px) {
-  .editor { grid-template-columns: 178px minmax(0, 1fr) 211px; }
+  .editor { grid-template-columns: 211px minmax(0, 1fr) 178px; }
 }
 #multi-select[aria-pressed="true"], .format-buttons button[aria-pressed="true"] {
   background: #f5e4d7; border-color: #c88469; color: #8e321d;
@@ -128,18 +129,39 @@ dialog::backdrop { background: #1c1710a1; }
 .toolbar #edit-image[aria-pressed="true"] { color: #12616d; border-color: #4c8b93; background: #e2edeb; }
 #page-canvas.is-editing-image { cursor: grab; }
 
-.drawer-buttons, .drawer-heading, #drawer-backdrop { display: none; }
+.edge-drawer-button, .drawer-heading, #drawer-backdrop { display: none; }
 
-@media (max-width: 760px), (max-width: 1024px) and (pointer: coarse) {
+@media (max-width: 1024px), (pointer: coarse) {
   body { height: 100vh; height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
   .topbar { min-height: 0; gap: 4px 6px; padding: calc(6px + env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 6px max(8px, env(safe-area-inset-left)); }
   .topbar h1 { font-size: 15px; letter-spacing: 0; }
   .topbar button, .back { min-height: 31px; padding: 4px 6px; }
-  .drawer-buttons { display: flex; gap: 4px; margin-left: auto; }
-  .drawer-buttons button { border-color: #786d5f; }
   .document-actions, .exports { gap: 4px; }
   .editor { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: auto; min-height: 0; }
   .workspace { grid-area: 1 / 1; min-height: 0; }
+  .stage {
+    --edge-width: clamp(29px, 5.8vw, 44px);
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: calc(var(--edge-width) + env(safe-area-inset-left)) minmax(0, 1fr) calc(var(--edge-width) + env(safe-area-inset-right));
+  }
+  .canvas-area { grid-area: 1 / 2; }
+  .edge-drawer-button {
+    display: inline-flex; align-items: center; justify-content: center; grid-row: 1; justify-self: stretch;
+    min-height: 96px; max-height: 100%; padding: 10px 0; border: 0;
+    font-size: 13px; font-weight: 600; letter-spacing: .08em;
+  }
+  .edge-drawer-button span { writing-mode: vertical-rl; white-space: nowrap; }
+  #open-left-drawer {
+    grid-column: 1; padding-left: env(safe-area-inset-left);
+    background: #f7d5b5; color: #653517; border-radius: 0 9px 9px 0;
+  }
+  #open-right-drawer {
+    grid-column: 3; padding-right: env(safe-area-inset-right);
+    background: #704b32; color: #fff8eb; border-radius: 9px 0 0 9px;
+  }
+  #open-left-drawer:hover { background: #f2c395; }
+  #open-right-drawer:hover { background: #825637; }
+  .editor .edge-drawer-button:focus-visible { outline-offset: -3px; }
   .toolbar, .stage-footer { padding: 5px max(6px, env(safe-area-inset-right)) 5px max(6px, env(safe-area-inset-left)); gap: 4px; }
   .toolbar button { font-size: 12px; padding-inline: 6px; }
   .toolbar .separator { margin: 0 1px; }

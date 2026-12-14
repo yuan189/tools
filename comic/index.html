@@ -5,17 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#222019">
   <title>漫画编辑台</title>
-  <link rel="stylesheet" href="./editor.css">
-  <script type="module" src="./editor.js"></script>
+  <link rel="stylesheet" href="./editor.css?v=edge-drawers-1">
+  <script type="module" src="./editor.js?v=edge-drawers-1"></script>
 </head>
 <body>
   <header class="topbar">
     <a href="../" class="back">← 工具箱</a>
     <h1>漫画编辑台</h1>
-    <div class="drawer-buttons">
-      <button id="open-left-drawer" type="button" aria-controls="left-drawer" aria-expanded="false">图层</button>
-      <button id="open-right-drawer" type="button" aria-controls="right-drawer" aria-expanded="false">页面与属性</button>
-    </div>
     <div class="document-actions">
       <button id="new-project" type="button">新建</button>
       <button id="open-project" type="button">打开工程</button>
@@ -29,31 +25,21 @@
 
   <main class="editor">
     <button id="drawer-backdrop" type="button" aria-label="关闭侧栏" tabindex="-1" hidden></button>
-    <aside class="left" id="left-drawer" aria-label="图层和语言">
+    <aside class="left" id="left-drawer" aria-label="页面设置和图层属性">
       <div class="drawer-heading">
-        <h2>图层和语言</h2>
-        <button id="close-left-drawer" type="button" aria-label="关闭图层侧栏">×</button>
+        <h2>设置与属性</h2>
+        <button id="close-left-drawer" type="button" aria-label="关闭设置侧栏">×</button>
       </div>
-      <details class="side-menu" id="language-menu">
-        <summary><span>语言</span><span class="menu-current" id="language-summary"></span></summary>
-        <div class="side-menu-content">
-            <div class="section-heading"><h2>语言设置</h2><button id="add-language" type="button">＋ 语言</button></div>
-            <label class="field"><span>编辑与预览</span><select id="language"></select></label>
-            <button id="import-font" type="button" class="wide">＋ 导入本地字体</button>
-        </div>
-      </details>
       <section>
-        <div class="section-heading"><h2>图层</h2><div class="row"><span id="layer-count"></span><button id="multi-select" type="button" aria-pressed="false" title="开启多选；也可以按住 Shift 点击图层">多选</button></div></div>
-        <div id="layers" class="list"></div>
-        <div class="row layer-actions">
-          <button id="layer-front" type="button" aria-label="图层上移">↑</button><button id="layer-back" type="button" aria-label="图层下移">↓</button>
-          <button id="delete-layer" type="button">删除图层</button>
+        <div class="section-heading"><h2>页面设置</h2></div>
+        <label class="field"><span>名称</span><input id="page-name" maxlength="80"></label>
+        <div class="field-grid">
+          <label class="field"><span>宽度</span><input id="page-width" type="number" min="256" max="4096"></label>
+          <label class="field"><span>高度</span><input id="page-height" type="number" min="256" max="4096"></label>
         </div>
+        <label class="field inline"><span>纸张颜色</span><input id="page-color" type="color"></label>
       </section>
-      <section>
-        <div class="section-heading"><h2>对白顺序</h2><button id="sync-order" type="button">按图层排序</button></div>
-        <ol id="dialogue-order" class="list"></ol>
-      </section>
+      <section id="inspector" aria-label="图层属性"></section>
     </aside>
 
     <section class="workspace" aria-label="画布">
@@ -78,7 +64,15 @@
         </div>
       </div>
       <div id="stage" class="stage">
-        <canvas id="page-canvas" aria-label="拖动图层移动，拖动控制点调整形状"></canvas>
+        <button class="edge-drawer-button" id="open-left-drawer" type="button" aria-controls="left-drawer" aria-expanded="false">
+          <span>设置</span>
+        </button>
+        <div id="canvas-area" class="canvas-area">
+          <canvas id="page-canvas" aria-label="拖动图层移动，拖动控制点调整形状"></canvas>
+        </div>
+        <button class="edge-drawer-button" id="open-right-drawer" type="button" aria-controls="right-drawer" aria-expanded="false">
+          <span>页面与图层</span>
+        </button>
       </div>
       <div class="stage-footer">
         <output id="status" role="status" aria-live="polite">正在打开编辑台…</output>
@@ -91,12 +85,12 @@
       </div>
     </section>
 
-    <aside class="right" id="right-drawer" aria-label="页面和属性">
+    <aside class="right" id="right-drawer" aria-label="页面、图层和语言">
       <div class="drawer-heading">
-        <h2>页面和属性</h2>
-        <button id="close-right-drawer" type="button" aria-label="关闭页面侧栏">×</button>
+        <h2>页面与图层</h2>
+        <button id="close-right-drawer" type="button" aria-label="关闭页面与图层侧栏">×</button>
       </div>
-      <details class="side-menu" id="page-menu">
+      <details class="side-menu" id="page-menu" open>
         <summary><span>页面</span><span class="menu-current" id="page-summary"></span></summary>
         <div class="side-menu-content">
           <section>
@@ -107,18 +101,28 @@
               <button id="delete-page" type="button">删除本页</button>
             </div>
           </section>
-          <section>
-            <div class="section-heading"><h2>页面设置</h2></div>
-            <label class="field"><span>名称</span><input id="page-name" maxlength="80"></label>
-            <div class="field-grid">
-              <label class="field"><span>宽度</span><input id="page-width" type="number" min="256" max="4096"></label>
-              <label class="field"><span>高度</span><input id="page-height" type="number" min="256" max="4096"></label>
-            </div>
-            <label class="field inline"><span>纸张颜色</span><input id="page-color" type="color"></label>
-          </section>
         </div>
       </details>
-      <section id="inspector" aria-label="图层属性"></section>
+      <details class="side-menu" id="language-menu">
+        <summary><span>语言</span><span class="menu-current" id="language-summary"></span></summary>
+        <div class="side-menu-content">
+            <div class="section-heading"><h2>语言设置</h2><button id="add-language" type="button">＋ 语言</button></div>
+            <label class="field"><span>编辑与预览</span><select id="language"></select></label>
+            <button id="import-font" type="button" class="wide">＋ 导入本地字体</button>
+        </div>
+      </details>
+      <section>
+        <div class="section-heading"><h2>图层</h2><div class="row"><span id="layer-count"></span><button id="multi-select" type="button" aria-pressed="false" title="开启多选；也可以按住 Shift 点击图层">多选</button></div></div>
+        <div id="layers" class="list"></div>
+        <div class="row layer-actions">
+          <button id="layer-front" type="button" aria-label="图层上移">↑</button><button id="layer-back" type="button" aria-label="图层下移">↓</button>
+          <button id="delete-layer" type="button">删除图层</button>
+        </div>
+      </section>
+      <section>
+        <div class="section-heading"><h2>对白顺序</h2><button id="sync-order" type="button">按图层排序</button></div>
+        <ol id="dialogue-order" class="list"></ol>
+      </section>
     </aside>
   </main>
 

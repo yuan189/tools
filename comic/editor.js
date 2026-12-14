@@ -11,11 +11,11 @@ import {
 
 const $ = key => document.getElementById(key);
 const canvas = $('page-canvas');
-const stage = $('stage');
+const canvasArea = $('canvas-area');
 const editor = document.querySelector('.editor');
 const topbar = document.querySelector('.topbar');
 const workspace = document.querySelector('.workspace');
-const drawerLayout = matchMedia('(max-width: 760px), (max-width: 1024px) and (pointer: coarse)');
+const drawerLayout = matchMedia('(max-width: 1024px), (pointer: coarse)');
 let drawer = null;
 let drawerTrigger = null;
 const ctx = canvas.getContext('2d');
@@ -464,8 +464,8 @@ function draw() {
   if (!project) return;
   const page = currentPage();
   const gutter = drawerLayout.matches ? 12 : 34;
-  const availableWidth = Math.max(1, stage.clientWidth - gutter);
-  const availableHeight = Math.max(1, stage.clientHeight - gutter);
+  const availableWidth = Math.max(1, canvasArea.clientWidth - gutter);
+  const availableHeight = Math.max(1, canvasArea.clientHeight - gutter);
   const scale = Math.min(availableWidth / page.width, availableHeight / page.height);
   const width = Math.max(1, Math.round(scale * page.width));
   const height = Math.max(1, Math.round(scale * page.height));
@@ -886,7 +886,7 @@ function closeDrawer(restoreFocus = true) {
 function focusText(select = false) {
   const control = $('text-content');
   if (!control) return;
-  if (drawerLayout.matches) openDrawer('right', $('open-right-drawer'), false);
+  if (drawerLayout.matches) openDrawer('left', $('open-left-drawer'), false);
   control.focus();
   if (select) control.select();
 }
@@ -1186,7 +1186,7 @@ function bind() {
       render();
     }
   });
-  new ResizeObserver(draw).observe(stage);
+  new ResizeObserver(draw).observe(canvasArea);
 }
 
 async function start() {

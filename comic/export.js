@@ -1,4 +1,5 @@
 import { clamp, bubbleBounds, drawBubble, drawPage, makeCanvas, png, textRect } from './render.js';
+import { builtInFont, readTextStyle } from './typography.js';
 
 const encoder = new TextEncoder();
 const crcTable = new Uint32Array(256).map((_, index) => {
@@ -60,10 +61,54 @@ export function download(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
-export function pagePng(page, project, images, locale, baseOnly = false) {
+export async function pagePng(page, project, images, locale, baseOnly = false) {
+  if (!baseOnly && page.layers.some(layer => layer.font === builtInFont.id)) {
+    await document.fonts.load('32px "' + builtInFont.id + '"');
+  }
   const surface = makeCanvas(page.width, page.height);
   drawPage(surface.getContext('2d'), page, project, images, { locale, baseOnly });
   return png(surface);
+}
+
+function textMetadata(layer) {
+  const rect = textRect(layer);
+  const style = readTextStyle(layer);
+  return {
+    id: layer.id,
+    text_rect: { ...rect, x: rect.x + layer.x, y: rect.y + layer.y },
+    font: layer.font || null,
+    font_size: layer.fontSize,
+    text_color: layer.textColor,
+    text_alignment: layer.align,
+    typography: {
+      bold: style.bold, italic: style.italic, underline: style.underline, strike: style.strike,
+      auto_fit: style.autoFit, vertical: style.vertical, vertical_alignment: style.vAlign,
+      tracking: style.tracking, line_height: style.lineHeight / 100, opacity: style.textOpacity / 100,
+      stroke_color: style.textStroke, stroke_width: style.textStrokeWidth,
+      shadow_color: style.shadowColor, shadow_blur: style.shadowBlur, shadow_offset: [style.shadowX, style.shadowY]
+    }
+  };
+}
+
+async function fetchBlob(url) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error('素材读取失败：' + new URL(url).pathname.split('/').at(-1));
+  return response.blob();
+}
+
+async function exportBubble(layer, page, locale, fonts) {
+  const full = bubbleBounds(layer);
+  const x = clamp(Math.floor(full.x), 0, page.width - 1);
+  const y = clamp(Math.floor(full.y), 0, page.height - 1);
+  const bounds = { x, y,
+    w: Math.max(1, Math.min(page.width, Math.ceil(full.x + full.w)) - x),
+    h: Math.max(1, Math.min(page.height, Math.ceil(full.y + full.h)) - y)
+  };
+  const surface = makeCanvas(bounds.w, bounds.h);
+  const ctx = surface.getContext('2d');
+  ctx.translate(-bounds.x, -bounds.y);
+  drawBubble(ctx, layer, locale, locale, fonts, false);
+  return { bounds, blob: await png(surface) };
 }
 
 export async function gamePackage(project, images, data) {
@@ -72,48 +117,47 @@ export async function gamePackage(project, images, data) {
   const pages = [];
   const files = [];
   const translations = [['keys', ...project.locales]];
+  const usedFonts = new Set(project.pages.flatMap(page => page.layers.map(layer => layer.font)));
+  if (usedFonts.has(builtInFont.id)) {
+    const path = 'fonts/comic-hei.woff2';
+    const license = 'fonts/OFL.txt';
+    fonts[builtInFont.id] = { name: builtInFont.name, file: path, license };
+    files.push([path, await fetchBlob(builtInFont.file)], [license, await fetchBlob(builtInFont.license)]);
+  }
   for (const [id, font] of Object.entries(project.fonts)) {
-    if (!project.pages.some(page => page.layers.some(layer => layer.font === id))) continue;
+    if (!usedFonts.has(id)) continue;
     const path = 'fonts/' + id + '.' + font.extension;
     fonts[id] = { name: font.name, file: path };
-    files.push([path, await (await fetch(data.get(id))).blob()]);
+    files.push([path, await fetchBlob(data.get(id))]);
   }
   for (const page of project.pages) {
     const baseImage = 'pages/' + page.id + '.png';
     files.push([baseImage, await pagePng(page, project, images, locale, true)]);
     const bubbles = [];
-    for (const layer of page.layers.filter(item => item.kind === 'bubble')) {
-      const image = 'bubbles/' + layer.id + '.png';
-      const full = bubbleBounds(layer);
-      const x = clamp(Math.floor(full.x), 0, page.width - 1);
-      const y = clamp(Math.floor(full.y), 0, page.height - 1);
-      const bounds = { x, y,
-        w: Math.max(1, Math.min(page.width, Math.ceil(full.x + full.w)) - x),
-        h: Math.max(1, Math.min(page.height, Math.ceil(full.y + full.h)) - y)
-      };
-      const surface = makeCanvas(bounds.w, bounds.h);
-      const ctx = surface.getContext('2d');
-      ctx.translate(-bounds.x, -bounds.y);
-      drawBubble(ctx, layer, locale, locale, project.fonts, false);
-      files.push([image, await png(surface)]);
-      const rect = textRect(layer);
-      bubbles.push({
-        id: layer.id, image, bounds,
-        text_rect: { ...rect, x: rect.x + layer.x, y: rect.y + layer.y },
-        font: layer.font || null, font_size: layer.fontSize, text_color: layer.textColor,
-        text_alignment: layer.align
-      });
+    const textLayers = [];
+    const drawOrder = [];
+    for (const layer of page.layers.filter(item => item.kind !== 'image')) {
+      const metadata = textMetadata(layer);
+      if (layer.kind === 'bubble') {
+        const image = 'bubbles/' + layer.id + '.png';
+        const { bounds, blob } = await exportBubble(layer, page, locale, project.fonts);
+        files.push([image, blob]);
+        bubbles.push({ ...metadata, image, bounds });
+      } else {
+        textLayers.push({ ...metadata, rotation: layer.rotation, pivot: [layer.x, layer.y], reveal: layer.reveal });
+      }
+      drawOrder.push(layer.id);
       translations.push([layer.id, ...project.locales.map(language => layer.texts[language] || '')]);
     }
     pages.push({
       id: page.id, title: page.name, width: page.width, height: page.height,
-      base_image: baseImage, bubbles, reveal_order: page.order
+      base_image: baseImage, bubbles, text_layers: textLayers, draw_order: drawOrder, reveal_order: page.order
     });
   }
   const csv = translations.map(row => row.map(value => '"' + value.replaceAll('"', '""') + '"').join(',')).join('\r\n');
   files.push(['dialogue.csv', new Blob([csv], { type: 'text/csv;charset=utf-8' })]);
   files.push(['comic.json', new Blob([JSON.stringify({
-    version: 1, default_locale: locale, locales: project.locales, dialogue: 'dialogue.csv', fonts, pages
+    version: 2, default_locale: locale, locales: project.locales, dialogue: 'dialogue.csv', fonts, pages
   }, null, 2)], { type: 'application/json' })]);
   return zip(files);
 }

@@ -1,8 +1,10 @@
 import { clamp, drawPage, imagePath, panelCorners } from './render.js';
+import { alignmentTargets, projectPoint } from './alignment.js';
+import { builtInFont, readTextStyle, textRanges } from './typography.js';
 import { download, gamePackage, pagePng } from './export.js';
 import {
-  demoProject, id, loadFont, loadImage, localePattern, makeBubble, makeImage, makePage,
-  makeProject, pack, readCache, readData, validate, writeCache
+  demoProject, id, isRevealed, loadFont, loadImage, localePattern, makeBubble, makeImage, makePage,
+  makeProject, makeText, pack, readCache, readData, validate, writeCache
 } from './project.js';
 
 const $ = key => document.getElementById(key);
@@ -16,7 +18,10 @@ const past = [];
 const future = [];
 let project;
 let pageId;
-let selected;
+let selection = [];
+let multiSelect = false;
+let alignReference = 'selection';
+const openDetails = new Set();
 let locale;
 let preview = null;
 let drag;
@@ -24,9 +29,11 @@ let manualSaveTimer;
 let busy = false;
 
 const currentPage = () => project.pages.find(page => page.id === pageId) || project.pages[0];
-const activeLayer = () => currentPage().layers.find(layer => layer.id === selected);
+const activeLayer = () => currentPage().layers.find(layer => layer.id === selection.at(-1));
+const selectedLayers = () => selection.map(key => currentPage().layers.find(layer => layer.id === key)).filter(Boolean);
+const setSelection = key => { selection = key ? [key] : []; };
 const status = message => { $('status').textContent = message; };
-const snapshot = () => structuredClone({ project, pageId, selected, locale });
+const snapshot = () => structuredClone({ project, pageId, selection, locale });
 const round = number => Math.round(number * 1000) / 1000;
 const labelFor = language => {
   const names = { zh_CN: '简体中文', zh_TW: '繁體中文', en: 'English', ja: '日本語', ko: '한국어' };
@@ -59,7 +66,7 @@ function change(update, message) {
 }
 
 function restore(state) {
-  ({ project, pageId, selected, locale } = state);
+  ({ project, pageId, selection, locale } = state);
   preview = null;
   autoSave();
   render();
@@ -79,15 +86,17 @@ function redo() {
   status('已重做');
 }
 
-function chooseLayer(layerId) {
+function chooseLayer(layerId, toggle = false) {
   preview = null;
-  selected = layerId;
+  if (toggle && layerId) {
+    selection = selection.includes(layerId) ? selection.filter(key => key !== layerId) : [...selection, layerId];
+  } else setSelection(layerId);
   render();
 }
 
 function choosePage(page) {
   pageId = page.id;
-  selected = null;
+  setSelection(null);
   preview = null;
   render();
 }
@@ -129,15 +138,27 @@ function renderLists() {
   $('pages').replaceChildren(...project.pages.map((item, index) =>
     entry(item.name, String(index + 1).padStart(2, '0'), item === page, () => choosePage(item))));
   $('layers').replaceChildren(...[...page.layers].reverse().map(item => {
-    const itemEntry = entry(item.name, item.kind === 'image' ? '分镜' : '对白', item === current, () => chooseLayer(item.id));
+    const kind = { image: '分镜', bubble: '气泡', text: '文字' }[item.kind];
+    const itemEntry = entry(item.name, kind, selection.includes(item.id),
+      event => chooseLayer(item.id, multiSelect || event.shiftKey));
+    if (selection.length > 1 && item === current) itemEntry.dataset.primary = 'true';
     itemEntry.dataset.layer = item.id;
     return itemEntry;
   }));
   if (!page.layers.length) $('layers').append(makeNode('p', 'empty', '导入图片或添加气泡。'));
   $('layer-count').textContent = page.layers.length + ' 层';
   $('delete-layer').disabled = !current;
-  $('layer-front').disabled = !current || page.layers[currentIndex + 1]?.kind !== current.kind;
-  $('layer-back').disabled = !current || page.layers[currentIndex - 1]?.kind !== current.kind;
+  $('multi-select').setAttribute('aria-pressed', String(multiSelect));
+  $('selection-count').textContent = selection.length ? '已选 ' + selection.length + ' 层' : '';
+  $('align-reference').value = alignReference;
+  for (const control of $('align-actions').querySelectorAll('button')) {
+    const distribution = ['across', 'down'].includes(control.dataset.align);
+    control.disabled = selection.length < (distribution ? 3 : alignReference === 'page' ? 1 : 2);
+  }
+  const canMove = direction => selection.length === 1 && page.layers[currentIndex + direction] &&
+    (current.kind === 'image') === (page.layers[currentIndex + direction].kind === 'image');
+  $('layer-front').disabled = !canMove(1);
+  $('layer-back').disabled = !canMove(-1);
   $('delete-page').disabled = project.pages.length < 2;
   $('page-up').disabled = pageIndex <= 0;
   $('page-down').disabled = pageIndex >= project.pages.length - 1;
@@ -160,11 +181,12 @@ function renderLists() {
 
 function field(label, input) {
   const node = makeNode('label', 'field');
+  input.setAttribute('aria-label', label);
   node.append(makeNode('span', '', label), input);
   return node;
 }
 
-function inputField(target, key, title, type, min, max) {
+function inputField(target, key, title, type, min, max, fallback) {
   const input = makeNode(type === 'textarea' ? 'textarea' : 'input');
   if (type !== 'textarea') input.type = type;
   if (type === 'number') {
@@ -173,11 +195,27 @@ function inputField(target, key, title, type, min, max) {
   } else if (type !== 'color') {
     input.maxLength = type === 'textarea' ? 4000 : 80;
   }
-  input.value = target[key] ?? '';
+  input.value = target[key] ?? fallback ?? '';
+  let firstEdit;
+  if (type === 'textarea') {
+    input.id = 'text-content';
+    input.addEventListener('input', () => {
+      if (!firstEdit) {
+        remember(snapshot());
+        firstEdit = true;
+        $('undo').disabled = false;
+        $('redo').disabled = true;
+      }
+      target[key] = input.value;
+      autoSave();
+      draw();
+    });
+  }
   input.addEventListener('change', () => {
     const value = type === 'number' ? clamp(Math.round(input.valueAsNumber || 0), min, max) : input.value;
-    if (target[key] === value) return;
-    remember(snapshot());
+    if (!firstEdit && target[key] === value) return;
+    if (!firstEdit) remember(snapshot());
+    firstEdit = false;
     target[key] = value;
     if (type === 'number') input.value = value;
     const layer = activeLayer();
@@ -205,10 +243,10 @@ function options(pairs) {
   });
 }
 
-function selectField(target, key, title, pairs, after) {
+function selectField(target, key, title, pairs, after, fallback) {
   const choose = makeNode('select');
   choose.replaceChildren(...options(pairs));
-  choose.value = target[key];
+  choose.value = target[key] ?? fallback;
   choose.addEventListener('change', () => change(() => {
     target[key] = choose.value;
     after?.();
@@ -222,14 +260,69 @@ function grid(...children) {
   return wrapper;
 }
 
+function checkField(title, checked, onChange) {
+  const input = makeNode('input');
+  input.type = 'checkbox';
+  input.checked = checked;
+  input.addEventListener('change', () => onChange(input.checked));
+  const label = field(title, input);
+  label.classList.add('check');
+  label.prepend(input);
+  return label;
+}
+
+function details(title, ...contents) {
+  const node = makeNode('details', 'inspector-details');
+  node.open = openDetails.has(title);
+  node.addEventListener('toggle', () => {
+    if (!node.isConnected) return;
+    if (node.open) openDetails.add(title);
+    else openDetails.delete(title);
+  });
+  node.append(makeNode('summary', '', title), ...contents);
+  return node;
+}
+
+function renderTextInspector(inspector, current) {
+  const style = readTextStyle(current);
+  const textProp = (key, title, type = 'number') => {
+    const [min, max] = textRanges[key] || [];
+    return inputField(current, key, title, type, min, max, style[key]);
+  };
+  const set = (key, value) => change(() => { current[key] = value; });
+  const format = makeNode('div', 'format-buttons');
+  for (const [key, label] of [['bold', '加粗'], ['italic', '斜体'], ['underline', '下划线'], ['strike', '删除线']]) {
+    const control = button(label, () => set(key, !style[key]));
+    control.setAttribute('aria-pressed', String(style[key]));
+    format.append(control);
+  }
+  const translation = inputField(current.texts, locale, labelFor(locale) + (current.kind === 'text' ? '文字' : '对白'), 'textarea');
+  if (locale !== project.locales[0]) translation.querySelector('textarea').placeholder = '留空时使用默认语言';
+  const fontOptions = [['', '系统默认'], [builtInFont.id, builtInFont.name],
+    ...Object.entries(project.fonts).map(([key, font]) => [key, font.name])];
+  inspector.append(translation,
+    selectField(current, 'font', '字体', fontOptions), format,
+    grid(textProp('fontSize', '字号'), textProp('textColor', '文字颜色', 'color')),
+    grid(selectField(current, 'align', '水平对齐', [['left', '靠左'], ['center', '居中'], ['right', '靠右']]),
+      selectField(current, 'vAlign', '垂直对齐', [['top', '靠上'], ['middle', '居中'], ['bottom', '靠下']], null, style.vAlign)),
+    grid(textProp('tracking', '字距'), textProp('lineHeight', '行距 %')),
+    grid(checkField('竖排', style.vertical, checked => set('vertical', checked)),
+      checkField('自动缩小适配', style.autoFit, checked => set('autoFit', checked))),
+    details('文字效果', grid(textProp('padding', '文字内边距'), textProp('textOpacity', '文字不透明度 %')),
+      grid(textProp('textStroke', '文字描边颜色', 'color'), textProp('textStrokeWidth', '文字描边宽度')),
+      grid(textProp('shadowColor', '文字阴影颜色', 'color'), textProp('shadowBlur', '阴影模糊')),
+      grid(textProp('shadowX', '阴影偏移 X'), textProp('shadowY', '阴影偏移 Y'))));
+}
+
 function renderInspector() {
   const current = activeLayer();
   const inspector = $('inspector');
   const heading = makeNode('div', 'section-heading');
-  heading.append(makeNode('h2', '', current?.kind === 'bubble' ? '气泡属性' : current ? '分镜属性' : '图层属性'));
+  const names = { bubble: '气泡属性', text: '文字属性', image: '分镜属性' };
+  heading.append(makeNode('h2', '', selection.length === 1 ? names[current.kind] : '图层属性'));
   inspector.replaceChildren(heading);
-  if (!current) {
-    inspector.append(makeNode('p', 'empty', '在画布或图层列表中选中一层。'));
+  if (!current || selection.length > 1) {
+    inspector.append(makeNode('p', 'empty', selection.length > 1 ? '可一起拖动或使用左侧对齐工具。' : '在画布或图层列表中选中一层。'));
     return;
   }
 
@@ -248,16 +341,21 @@ function renderInspector() {
     return;
   }
 
-  const translation = inputField(current.texts, locale, labelFor(locale) + '对白', 'textarea');
-  if (locale !== project.locales[0]) translation.querySelector('textarea').placeholder = '留空时使用默认语言';
-  inspector.append(translation,
-    selectField(current, 'font', '字体', [['', '系统默认'], ...Object.entries(project.fonts).map(([key, font]) => [key, font.name])]),
-    grid(prop('fontSize', '字号', 8, 240), prop('padding', '文字内边距', 0, 400)),
-    selectField(current, 'align', '文字对齐', [['left', '左对齐'], ['center', '居中'], ['right', '右对齐']]),
-    selectField(current, 'shape', '气泡形状', [['rounded', '外凸圆角'], ['inset', '内凹圆角'], ['square', '直角'], ['ellipse', '椭圆']]),
+  renderTextInspector(inspector, current);
+  if (current.kind === 'text') {
+    inspector.append(prop('rotation', '旋转 °', -180, 180),
+      checkField('加入逐条播放', current.reveal, reveal => change(() => {
+        current.reveal = reveal;
+        const page = currentPage();
+        if (reveal) page.order.push(current.id);
+        else page.order = page.order.filter(key => key !== current.id);
+      })));
+    return;
+  }
+
+  inspector.append(selectField(current, 'shape', '气泡形状', [['rounded', '外凸圆角'], ['inset', '内凹圆角'], ['square', '直角'], ['ellipse', '椭圆']]),
     grid(prop('corner', '圆角大小', 0, 400), prop('strokeWidth', '描边宽度', 0, 40)),
     grid(inputField(current, 'fill', '底色', 'color'), inputField(current, 'stroke', '描边颜色', 'color')),
-    inputField(current, 'textColor', '文字颜色', 'color'),
     selectField(current, 'tail', '尾巴位置', [['bottom', '下'], ['top', '上'], ['left', '左'], ['right', '右'], ['none', '无']], () => setTailTip(current)));
   if (current.tail !== 'none') {
     inspector.append(grid(prop('tailAnchor', '尾巴起点 %', 0, 100), prop('tailWidth', '尾巴宽度', 0, 400)),
@@ -293,11 +391,6 @@ function render() {
   draw();
 }
 
-function projectPoint(layer, x, y) {
-  const angle = (layer.rotation || 0) * Math.PI / 180;
-  return [layer.x + x * Math.cos(angle) - y * Math.sin(angle), layer.y + x * Math.sin(angle) + y * Math.cos(angle)];
-}
-
 function layerPoint(layer, x, y) {
   const angle = -(layer.rotation || 0) * Math.PI / 180;
   const dx = x - layer.x;
@@ -311,7 +404,7 @@ function handles(layer) {
       .concat({ key: 'size', point: projectPoint(layer, layer.w, layer.h / 2) });
   }
   const points = [{ key: 'size', point: projectPoint(layer, layer.w, layer.h) }];
-  if (layer.tail !== 'none') points.push({ key: 'tail', point: projectPoint(layer, layer.tailX, layer.tailY) });
+  if (layer.kind === 'bubble' && layer.tail !== 'none') points.push({ key: 'tail', point: projectPoint(layer, layer.tailX, layer.tailY) });
   return points;
 }
 
@@ -334,9 +427,11 @@ function draw() {
   }
   ctx.setTransform(canvas.width / page.width, 0, 0, canvas.height / page.height, 0, 0);
   drawPage(ctx, page, project, images, { locale, visible: preview === null ? null : new Set(page.order.slice(0, preview)) });
-  const layer = activeLayer();
-  if (!layer || preview !== null) return;
+  if (preview !== null) return;
+  for (const layer of selectedLayers()) drawSelection(layer, scale);
+}
 
+function drawSelection(layer, scale) {
   const points = layer.kind === 'image' ? layer.corners : panelCorners;
   ctx.beginPath();
   points.forEach(([x, y], index) => {
@@ -352,6 +447,7 @@ function draw() {
   ctx.strokeStyle = '#d65a30';
   ctx.stroke();
   ctx.setLineDash([]);
+  if (selection.length > 1) return;
   for (const { key, point: [x, y] } of handles(layer)) {
     const r = 5 / scale;
     ctx.fillStyle = key === 'size' ? '#aa3e23' : '#fff7e7';
@@ -372,7 +468,7 @@ function hitLayer(x, y) {
   const page = currentPage();
   return [...page.layers].reverse().find(layer => {
     const [localX, localY] = layerPoint(layer, x, y);
-    if (layer.kind === 'bubble') return localX >= 0 && localX <= layer.w && localY >= 0 && localY <= layer.h;
+    if (layer.kind !== 'image') return localX >= 0 && localX <= layer.w && localY >= 0 && localY <= layer.h;
     ctx.save();
     ctx.resetTransform();
     const hit = ctx.isPointInPath(imagePath(layer), localX, localY);
@@ -390,7 +486,7 @@ canvas.addEventListener('pointerdown', event => {
   const [x, y] = eventPoint(event);
   const current = activeLayer();
   const hitRadius = (event.pointerType === 'touch' ? 14 : 9) * currentPage().width / canvas.getBoundingClientRect().width;
-  const handle = current && handles(current).map(handle => ({
+  const handle = selection.length === 1 && current && handles(current).map(handle => ({
     ...handle, distance: Math.hypot(handle.point[0] - x, handle.point[1] - y)
   })).sort((a, b) => a.distance - b.distance).find(item => item.distance <= hitRadius);
   const layer = handle ? current : hitLayer(x, y);
@@ -398,8 +494,14 @@ canvas.addEventListener('pointerdown', event => {
     chooseLayer(null);
     return;
   }
-  chooseLayer(layer.id);
-  drag = { layer, original: structuredClone(layer), x, y, key: handle?.key ?? 'move', before: snapshot(), pointer: event.pointerId };
+  if (event.shiftKey || (multiSelect && !selection.includes(layer.id))) {
+    chooseLayer(layer.id, true);
+    return;
+  }
+  if (!selection.includes(layer.id)) chooseLayer(layer.id);
+  const group = selectedLayers().map(item => [item, structuredClone(item)]);
+  drag = { layer, original: structuredClone(layer), group, x, y, key: handle?.key ?? 'move',
+    before: snapshot(), pointer: event.pointerId };
   canvas.setPointerCapture(event.pointerId);
   canvas.style.cursor = 'grabbing';
 });
@@ -414,8 +516,10 @@ canvas.addEventListener('pointermove', event => {
   drag.edited = true;
 
   if (key === 'move') {
-    layer.x = clamp(Math.round(original.x + x - drag.x), -8192, 8192);
-    layer.y = clamp(Math.round(original.y + y - drag.y), -8192, 8192);
+    for (const [item, start] of drag.group) {
+      item.x = clamp(Math.round(start.x + x - drag.x), -8192, 8192);
+      item.y = clamp(Math.round(start.y + y - drag.y), -8192, 8192);
+    }
   } else if (key === 'size') {
     layer.w = clamp(Math.round(original.w + dx - startX), 24, 4096);
     layer.h = clamp(Math.round(original.h + dy - startY), 24, 4096);
@@ -435,7 +539,7 @@ canvas.addEventListener('pointermove', event => {
 
 function endDrag(event, cancelled) {
   if (!drag || event.pointerId !== drag.pointer) return;
-  if (cancelled) Object.assign(drag.layer, drag.original);
+  if (cancelled) for (const [item, start] of drag.group) Object.assign(item, start);
   else if (drag.edited) remember(drag.before);
   drag = null;
   canvas.style.cursor = '';
@@ -456,7 +560,7 @@ function stepPreview(direction) {
     const nextPage = project.pages[project.pages.indexOf(page) + direction];
     if (!nextPage) return;
     pageId = nextPage.id;
-    selected = null;
+    setSelection(null);
     preview = direction === 1 ? 0 : nextPage.order.length;
   }
   render();
@@ -485,7 +589,7 @@ async function install(bundle) {
   project = bundle.project;
   locale = project.locales[0];
   pageId = project.pages[0].id;
-  selected = null;
+  setSelection(null);
   preview = null;
   past.length = 0;
   future.length = 0;
@@ -543,7 +647,7 @@ async function importImages(files) {
         Math.round((destination.height - height) / 2) + (index % 6) * 12, width, height);
       const bubbleIndex = destination.layers.findIndex(item => item.kind === 'bubble');
       destination.layers.splice(bubbleIndex < 0 ? destination.layers.length : bubbleIndex, 0, layer);
-      if (target === currentPage().id) selected = layer.id;
+      if (target === currentPage().id) setSelection(layer.id);
     }
     preview = null;
   }, '已导入 ' + ready.length + ' 张分镜' + (ready.length < files.length ? '，有文件无法读取。' : ''));
@@ -573,7 +677,7 @@ async function importFonts(files) {
       project.fonts[key] = meta;
     }
     const layer = activeLayer();
-    if (layer?.kind === 'bubble') layer.font = entries[0][0];
+    if (layer && layer.kind !== 'image') layer.font = entries[0][0];
   }, '已导入 ' + entries.length + ' 个字体' + (entries.length < files.length ? '，有文件无法读取。' : ''));
 }
 
@@ -632,7 +736,7 @@ function bind() {
     const page = { ...makePage(), name: '第 ' + (project.pages.length + 1) + ' 页', width: base.width, height: base.height };
     project.pages.push(page);
     pageId = page.id;
-    selected = null;
+    setSelection(null);
     preview = null;
   }));
   on('delete-page', 'click', () => {
@@ -641,7 +745,7 @@ function bind() {
       const index = project.pages.indexOf(currentPage());
       project.pages.splice(index, 1);
       pageId = project.pages[Math.min(index, project.pages.length - 1)].id;
-      selected = null;
+      setSelection(null);
       preview = null;
     }, '已删除页面，可以撤销。');
   });
@@ -652,19 +756,45 @@ function bind() {
     const w = Math.round(page.width * .36);
     const h = Math.round(page.height * .135);
     const layer = makeBubble(Math.round(page.width * .32), Math.round(page.height * .38), w, h);
+    layer.font = builtInFont.id;
     layer.fontSize = clamp(Math.round(page.width / 28), 20, 72);
     page.layers.push(layer);
     page.order.push(layer.id);
     preview = null;
-    selected = layer.id;
+    setSelection(layer.id);
   }));
-  on('delete-layer', 'click', () => {
-    if (!activeLayer()) return;
+  on('add-text', 'click', () => {
     change(() => {
       const page = currentPage();
-      page.layers.splice(page.layers.indexOf(activeLayer()), 1);
-      page.order = page.order.filter(key => key !== selected);
-      selected = null;
+      const layer = makeText(Math.round(page.width * .2), Math.round(page.height * .4),
+        Math.round(page.width * .6), Math.round(page.height * .14), locale);
+      page.layers.push(layer);
+      preview = null;
+      setSelection(layer.id);
+    });
+    $('text-content').focus();
+    $('text-content').select();
+  });
+  on('multi-select', 'click', () => { multiSelect = !multiSelect; renderLists(); });
+  on('align-reference', 'change', event => { alignReference = event.target.value; renderLists(); });
+  for (const control of $('align-actions').querySelectorAll('button')) {
+    control.addEventListener('click', () => {
+      const targets = alignmentTargets(selectedLayers(), currentPage(), control.dataset.align, alignReference);
+      change(() => {
+        for (const { layer, axis, value } of targets) layer[axis] = clamp(Math.round(value), -8192, 8192);
+      });
+    });
+  }
+  canvas.addEventListener('dblclick', () => {
+    if (preview === null && selection.length === 1) $('text-content')?.focus();
+  });
+  on('delete-layer', 'click', () => {
+    if (!selection.length) return;
+    change(() => {
+      const page = currentPage();
+      page.layers = page.layers.filter(layer => !selection.includes(layer.id));
+      page.order = page.order.filter(key => !selection.includes(key));
+      setSelection(null);
       preview = null;
     }, '已删除图层，可以撤销。');
   });
@@ -676,7 +806,7 @@ function bind() {
   }
   on('sync-order', 'click', () => change(() => {
     const page = currentPage();
-    page.order = [...page.layers].reverse().filter(layer => layer.kind === 'bubble').map(layer => layer.id);
+    page.order = [...page.layers].reverse().filter(isRevealed).map(layer => layer.id);
     preview = null;
   }, '已按图层列表从上到下排列对白。'));
   for (const [key, prop] of [['page-name', 'name'], ['page-width', 'width'], ['page-height', 'height'], ['page-color', 'color']]) {
@@ -749,6 +879,7 @@ async function start() {
   }
   if (!saved) await install(demoProject());
   bind();
+  document.fonts.load('32px "' + builtInFont.id + '"').then(draw, () => {});
   status(saved ? '已恢复上次编辑。' : '已载入示例，可新建工程或直接试排。');
 }
 

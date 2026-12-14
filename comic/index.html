@@ -34,11 +34,22 @@
         </div>
       </section>
       <section>
-        <div class="section-heading"><h2>图层</h2><span id="layer-count"></span></div>
+        <div class="section-heading"><h2>图层</h2><div class="row"><span id="layer-count"></span><button id="multi-select" type="button" aria-pressed="false" title="开启多选；也可以按住 Shift 点击图层">多选</button></div></div>
         <div id="layers" class="list"></div>
         <div class="row layer-actions">
           <button id="layer-front" type="button" aria-label="图层上移">↑</button><button id="layer-back" type="button" aria-label="图层下移">↓</button>
           <button id="delete-layer" type="button">删除图层</button>
+        </div>
+      </section>
+      <section>
+        <div class="section-heading"><h2>对齐</h2><span id="selection-count"></span></div>
+        <label class="field"><span>对齐基准</span><select id="align-reference">
+          <option value="selection">选中图层</option><option value="active">最后选中图层</option><option value="page">页面</option>
+        </select></label>
+        <div class="align-grid" id="align-actions">
+          <button type="button" data-align="left">左对齐</button><button type="button" data-align="center">水平居中</button><button type="button" data-align="right">右对齐</button>
+          <button type="button" data-align="top">顶对齐</button><button type="button" data-align="middle">垂直居中</button><button type="button" data-align="bottom">底对齐</button>
+          <button type="button" data-align="across">横向等距</button><button type="button" data-align="down">纵向等距</button>
         </div>
       </section>
       <section>
@@ -51,6 +62,7 @@
       <div class="toolbar">
         <button id="import-images" type="button">＋ 导入分镜</button>
         <button id="add-bubble" type="button">＋ 气泡</button>
+        <button id="add-text" type="button">＋ 文字</button>
         <span class="separator"></span>
         <button id="undo" type="button" aria-label="撤销" title="撤销（Ctrl / ⌘ Z）">↶</button>
         <button id="redo" type="button" aria-label="重做" title="重做（Ctrl / ⌘ Shift Z）">↷</button>

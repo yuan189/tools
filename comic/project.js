@@ -1,4 +1,5 @@
 import { makeCanvas, panelCorners } from './render.js';
+import { builtInFont, textDefaults, textRanges } from './typography.js';
 
 export const id = prefix => prefix + '_' + crypto.randomUUID().replaceAll('-', '');
 export const makePage = () => ({
@@ -17,6 +18,14 @@ export const makeBubble = (x, y, w, h) => ({
   textColor: '#33261f', font: '', fontSize: 32, align: 'center', padding: 16,
   corner: 33, tail: 'bottom', tailAnchor: 72, tailWidth: 48, tailX: w * .83, tailY: h + 53
 });
+
+export const makeText = (x, y, w, h, locale) => ({
+  id: id('text'), kind: 'text', name: '文字', x, y, w, h,
+  texts: { [locale]: locale.startsWith('zh') ? '在这里输入文字' : 'Type your text here' },
+  textColor: '#33261f', font: builtInFont.id, fontSize: 48, align: 'center', padding: 14,
+  rotation: 0, reveal: false, ...textDefaults
+});
+export const isRevealed = layer => layer.kind === 'bubble' || (layer.kind === 'text' && layer.reveal);
 
 export function readData(file) {
   return new Promise((resolve, reject) => {
@@ -79,32 +88,44 @@ export function validate(bundle) {
         !Number.isInteger(page.width) || !finite(page.width, 256, 4096) || !Number.isInteger(page.height) ||
         !finite(page.height, 256, 4096) || !Array.isArray(page.layers) || !Array.isArray(page.order)) fail();
     ids.add(page.id);
-    const bubbles = new Set();
+    const sequence = new Set();
+    let hasText = false;
     for (const layer of page.layers) {
       if (!object(layer) || !validId(layer.id) || ids.has(layer.id) || !name(layer.name) ||
           !finite(layer.x, -8192, 8192) || !finite(layer.y, -8192, 8192) ||
-          !finite(layer.w, 24, 4096) || !finite(layer.h, 24, 4096) ||
-          !color(layer.stroke) || !finite(layer.strokeWidth, 0, 40)) fail();
+          !finite(layer.w, 24, 4096) || !finite(layer.h, 24, 4096)) fail();
       ids.add(layer.id);
       if (layer.kind === 'image') {
-        if (bubbles.size || !validId(layer.asset) || !isImage(data[layer.asset]) || !['cover', 'contain'].includes(layer.fit) ||
+        if (hasText || !color(layer.stroke) || !finite(layer.strokeWidth, 0, 40) || !validId(layer.asset) || !isImage(data[layer.asset]) || !['cover', 'contain'].includes(layer.fit) ||
             !finite(layer.zoom, 10, 500) || !finite(layer.offsetX, -8192, 8192) || !finite(layer.offsetY, -8192, 8192) ||
             !finite(layer.rotation, -180, 180) || !Array.isArray(layer.corners) || layer.corners.length !== 4 ||
             !layer.corners.every(point => Array.isArray(point) && point.length === 2 &&
               point.every(coordinate => finite(coordinate, 0, 1)))) fail();
         continue;
       }
-      if (layer.kind !== 'bubble' || !object(layer.texts) || !Object.entries(layer.texts).every(([locale, text]) =>
+      hasText = true;
+      if (!['bubble', 'text'].includes(layer.kind) || !object(layer.texts) || !Object.entries(layer.texts).every(([locale, text]) =>
         project.locales.includes(locale) && typeof text === 'string' && text.length <= 4000) ||
-        (layer.font !== '' && !Object.hasOwn(project.fonts, layer.font)) || !['left', 'center', 'right'].includes(layer.align) ||
-        !['square', 'rounded', 'inset', 'ellipse'].includes(layer.shape) ||
+        (layer.font !== '' && layer.font !== builtInFont.id && !Object.hasOwn(project.fonts, layer.font)) ||
+        !['left', 'center', 'right'].includes(layer.align) || !color(layer.textColor)) fail();
+      for (const [key, [min, max]] of Object.entries(textRanges)) {
+        if (!finite(layer[key] ?? textDefaults[key], min, max)) fail();
+      }
+      for (const [key, value] of Object.entries(textDefaults)) {
+        if (typeof value === 'boolean' && key in layer && typeof layer[key] !== 'boolean') fail();
+      }
+      if (!['top', 'middle', 'bottom'].includes(layer.vAlign ?? textDefaults.vAlign) ||
+          !color(layer.textStroke ?? textDefaults.textStroke) || !color(layer.shadowColor ?? textDefaults.shadowColor)) fail();
+      if (layer.kind === 'text') {
+        if (!finite(layer.rotation, -180, 180) || typeof layer.reveal !== 'boolean') fail();
+      } else if (!['square', 'rounded', 'inset', 'ellipse'].includes(layer.shape) ||
         !['none', 'top', 'left', 'right', 'bottom'].includes(layer.tail) ||
-        !color(layer.fill) || !color(layer.textColor) || !finite(layer.fontSize, 8, 240) || !finite(layer.padding, 0, 400) ||
+        !color(layer.fill) || !color(layer.stroke) || !finite(layer.strokeWidth, 0, 40) ||
         !finite(layer.corner, 0, 400) || !finite(layer.tailAnchor, 0, 100) || !finite(layer.tailWidth, 0, 400) ||
         !finite(layer.tailX, -4096, 8192) || !finite(layer.tailY, -4096, 8192)) fail();
-      bubbles.add(layer.id);
+      if (isRevealed(layer)) sequence.add(layer.id);
     }
-    if (page.order.length !== bubbles.size || page.order.some(key => !bubbles.delete(key))) fail();
+    if (page.order.length !== sequence.size || page.order.some(key => !sequence.delete(key))) fail();
   }
   return bundle;
 }

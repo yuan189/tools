@@ -1,3 +1,10 @@
+@font-face {
+  font-family: "comic-hei";
+  src: url("./fonts/comic-hei.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
 :root {
   color-scheme: light;
   font-family: Inter, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
@@ -93,3 +100,16 @@ dialog::backdrop { background: #1c1710a1; }
   .right { border-left: 0; }
   .toolbar, .stage-footer { padding-inline: 8px; }
 }
+
+.align-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.align-grid button { padding-inline: 1px; font-size: 11px; white-space: normal; }
+#multi-select[aria-pressed="true"], .format-buttons button[aria-pressed="true"] {
+  background: #f5e4d7; border-color: #c88469; color: #8e321d;
+}
+.entry[data-primary="true"] { box-shadow: inset 3px 0 0 var(--accent); }
+.format-buttons { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 9px; }
+.format-buttons button { flex: 1; font-size: 12px; padding-inline: 4px; }
+.inspector-details { border-top: 1px solid var(--line); padding-top: 8px; margin: 9px 0; }
+.inspector-details > summary { cursor: pointer; margin-bottom: 8px; font-weight: 600; }
+.editor .field.check { display: flex; align-items: center; gap: 5px; }
+.field.check input[type="checkbox"] { width: auto; min-height: 0; accent-color: var(--accent); margin: 0; }

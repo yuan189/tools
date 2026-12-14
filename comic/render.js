@@ -1,4 +1,4 @@
-export const defaultFont = 'sans-serif';
+import { drawText } from './typography.js';
 export const panelCorners = [[0, 0], [1, 0], [1, 1], [0, 1]];
 export const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
@@ -79,64 +79,6 @@ export function textRect(layer) {
   return { x, y, w: layer.w - 2 * x, h: layer.h - 2 * y };
 }
 
-function wrap(ctx, text, width, locale) {
-  const result = [];
-  const words = new Intl.Segmenter(locale, { granularity: 'word' });
-  const glyphs = new Intl.Segmenter(locale, { granularity: 'grapheme' });
-  for (const paragraph of text.split(/\r?\n/)) {
-    let line = '';
-    for (const { segment } of words.segment(paragraph)) {
-      if (ctx.measureText(line + segment).width <= width) {
-        line += segment;
-      } else {
-        if (line.trim()) result.push(line.trimEnd());
-        line = '';
-        if (!segment.trim()) continue;
-        if (ctx.measureText(segment).width <= width) line = segment;
-        else {
-          for (const { segment: glyph } of glyphs.segment(segment)) {
-            if (line && ctx.measureText(line + glyph).width > width) {
-              result.push(line);
-              line = '';
-            }
-            line += glyph;
-          }
-        }
-      }
-    }
-    result.push(line.trimEnd());
-  }
-  return result;
-}
-
-function drawText(ctx, layer, locale, defaultLocale, fonts) {
-  const text = (layer.texts[locale] || layer.texts[defaultLocale] || '').trim();
-  if (!text) return;
-
-  const region = textRect(layer);
-  const font = fonts[layer.font] ? '"' + layer.font + '", sans-serif' : defaultFont;
-  let size = layer.fontSize;
-  let lines;
-  let lineHeight;
-  do {
-    ctx.font = size + 'px ' + font;
-    lineHeight = size * 1.27;
-    lines = wrap(ctx, text, region.w, locale.replaceAll('_', '-'));
-    if (lines.length * lineHeight <= region.h || size <= 8) break;
-    size = Math.max(8, size - Math.max(1, Math.floor(size / 12)));
-  } while (size >= 8);
-
-  ctx.beginPath();
-  ctx.rect(region.x, region.y, region.w, region.h);
-  ctx.clip();
-  ctx.fillStyle = layer.textColor;
-  ctx.textAlign = layer.align;
-  ctx.textBaseline = 'middle';
-  const x = layer.align === 'left' ? region.x : layer.align === 'right' ? region.x + region.w : layer.w / 2;
-  const top = region.y + Math.max(0, (region.h - lines.length * lineHeight) / 2);
-  lines.forEach((line, index) => ctx.fillText(line, x, top + (index + .5) * lineHeight));
-}
-
 export function drawBubble(ctx, layer, locale, defaultLocale, fonts, includeText = true) {
   const body = bubbleBody(layer);
   const tail = bubbleTail(layer);
@@ -151,7 +93,7 @@ export function drawBubble(ctx, layer, locale, defaultLocale, fonts, includeText
   if (layer.strokeWidth) ctx.stroke(body);
   ctx.fill(body);
   ctx.fill(tail);
-  if (includeText) drawText(ctx, layer, locale, defaultLocale, fonts);
+  if (includeText) drawText(ctx, layer, textRect(layer), locale, defaultLocale, fonts);
   ctx.restore();
 }
 
@@ -159,9 +101,16 @@ export function drawPage(ctx, page, project, images, { locale, visible, baseOnly
   ctx.fillStyle = page.color;
   ctx.fillRect(0, 0, page.width, page.height);
   for (const layer of page.layers) {
-    if (layer.kind === 'bubble') {
-      if (!baseOnly && (!visible || visible.has(layer.id))) {
+    if (layer.kind !== 'image') {
+      if (baseOnly || (visible && (layer.kind === 'bubble' || layer.reveal) && !visible.has(layer.id))) continue;
+      if (layer.kind === 'bubble') {
         drawBubble(ctx, layer, locale, project.locales[0], project.fonts);
+      } else {
+        ctx.save();
+        ctx.translate(layer.x, layer.y);
+        ctx.rotate(layer.rotation * Math.PI / 180);
+        drawText(ctx, layer, textRect(layer), locale, project.locales[0], project.fonts);
+        ctx.restore();
       }
       continue;
     }

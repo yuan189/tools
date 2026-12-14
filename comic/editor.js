@@ -12,6 +12,12 @@ import {
 const $ = key => document.getElementById(key);
 const canvas = $('page-canvas');
 const stage = $('stage');
+const editor = document.querySelector('.editor');
+const topbar = document.querySelector('.topbar');
+const workspace = document.querySelector('.workspace');
+const drawerLayout = matchMedia('(max-width: 760px), (max-width: 1024px) and (pointer: coarse)');
+let drawer = null;
+let drawerTrigger = null;
 const ctx = canvas.getContext('2d');
 const data = new Map();
 const images = new Map();
@@ -457,8 +463,9 @@ function handles(layer) {
 function draw() {
   if (!project) return;
   const page = currentPage();
-  const availableWidth = Math.max(100, stage.clientWidth - 34);
-  const availableHeight = Math.max(100, stage.clientHeight - 34);
+  const gutter = drawerLayout.matches ? 12 : 34;
+  const availableWidth = Math.max(1, stage.clientWidth - gutter);
+  const availableHeight = Math.max(1, stage.clientHeight - gutter);
   const scale = Math.min(availableWidth / page.width, availableHeight / page.height);
   const width = Math.max(1, Math.round(scale * page.width));
   const height = Math.max(1, Math.round(scale * page.height));
@@ -834,23 +841,67 @@ async function install(bundle) {
   render();
 }
 
-function setEditorBusy(value) {
-  for (const region of ['.left', '.right', '.stage', '.toolbar', '.play-controls']) {
-    document.querySelector(region).inert = value;
+function updateEditorAccess() {
+  const modal = drawerLayout.matches && drawer !== null;
+  topbar.inert = modal;
+  workspace.inert = modal;
+  $('drawer-backdrop').hidden = !modal;
+  for (const side of ['left', 'right']) {
+    const panel = $(side + '-drawer');
+    const active = modal && drawer === side;
+    panel.inert = busy || (drawerLayout.matches && !active);
+    $('open-' + side + '-drawer').setAttribute('aria-expanded', String(active));
+    if (active) {
+      panel.setAttribute('role', 'dialog');
+      panel.setAttribute('aria-modal', 'true');
+    } else {
+      panel.removeAttribute('role');
+      panel.removeAttribute('aria-modal');
+    }
   }
+  for (const region of ['.stage', '.toolbar', '.play-controls']) {
+    document.querySelector(region).inert = busy;
+  }
+}
+
+function openDrawer(side, trigger = $('open-' + side + '-drawer'), focusHeading = true) {
+  if (!drawerLayout.matches) return;
+  drawer = side;
+  drawerTrigger = trigger;
+  editor.dataset.drawer = side;
+  updateEditorAccess();
+  if (focusHeading) $('close-' + side + '-drawer').focus({ preventScroll: true });
+}
+
+function closeDrawer(restoreFocus = true) {
+  if (!drawer) return;
+  const trigger = drawerTrigger;
+  drawer = null;
+  drawerTrigger = null;
+  delete editor.dataset.drawer;
+  updateEditorAccess();
+  if (restoreFocus && trigger?.getClientRects().length) trigger.focus({ preventScroll: true });
+}
+
+function focusText(select = false) {
+  const control = $('text-content');
+  if (!control) return;
+  if (drawerLayout.matches) openDrawer('right', $('open-right-drawer'), false);
+  control.focus();
+  if (select) control.select();
 }
 
 async function run(work) {
   if (busy || !project) return;
   busy = true;
-  setEditorBusy(true);
+  updateEditorAccess();
   try {
     await work();
   } catch (error) {
     status(error.message || '操作失败');
   } finally {
     busy = false;
-    setEditorBusy(false);
+    updateEditorAccess();
   }
 }
 
@@ -936,6 +987,17 @@ function nameFile(label) {
 }
 
 function bind() {
+  for (const side of ['left', 'right']) {
+    on('open-' + side + '-drawer', 'click', event => openDrawer(side, event.currentTarget));
+    on('close-' + side + '-drawer', 'click', () => closeDrawer());
+  }
+  on('drawer-backdrop', 'click', () => closeDrawer());
+  drawerLayout.addEventListener('change', () => {
+    if (!drawerLayout.matches) closeDrawer(false);
+    updateEditorAccess();
+    draw();
+  });
+  updateEditorAccess();
   on('new-project', 'click', () => run(async () => {
     if (!confirm('新建工程会替换当前自动保存。确认已保留需要的工程文件？')) return;
     await install({ project: makeProject(), data: {} });
@@ -1009,8 +1071,7 @@ function bind() {
       preview = null;
       setSelection(layer.id);
     });
-    $('text-content').focus();
-    $('text-content').select();
+    focusText(true);
   });
   on('multi-select', 'click', () => {
     multiSelect = !multiSelect;
@@ -1036,7 +1097,7 @@ function bind() {
     }
   });
   canvas.addEventListener('dblclick', () => {
-    if (preview === null && selection.length === 1) $('text-content')?.focus();
+    if (preview === null && selection.length === 1) focusText();
   });
   on('delete-layer', 'click', () => {
     if (!selection.length) return;
@@ -1096,7 +1157,13 @@ function bind() {
   on('preview-back', 'click', () => stepPreview(-1));
   on('preview-next', 'click', () => stepPreview(1));
   document.addEventListener('keydown', event => {
-    if (event.target.matches('input, textarea, select') || $('language-dialog').open) return;
+    if ($('language-dialog').open) return;
+    if (drawer && event.key === 'Escape') {
+      event.preventDefault();
+      closeDrawer();
+      return;
+    }
+    if (event.target.matches('input, textarea, select') || drawer) return;
     const command = event.ctrlKey || event.metaKey;
     if (command && event.key.toLowerCase() === 'z') {
       event.preventDefault();

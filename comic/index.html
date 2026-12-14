@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#222019">
   <title>漫画编辑台</title>
   <link rel="stylesheet" href="./editor.css">
@@ -12,6 +12,10 @@
   <header class="topbar">
     <a href="../" class="back">← 工具箱</a>
     <h1>漫画编辑台</h1>
+    <div class="drawer-buttons">
+      <button id="open-left-drawer" type="button" aria-controls="left-drawer" aria-expanded="false">图层</button>
+      <button id="open-right-drawer" type="button" aria-controls="right-drawer" aria-expanded="false">页面与属性</button>
+    </div>
     <div class="document-actions">
       <button id="new-project" type="button">新建</button>
       <button id="open-project" type="button">打开工程</button>
@@ -24,7 +28,12 @@
   </header>
 
   <main class="editor">
-    <aside class="left" aria-label="图层和语言">
+    <button id="drawer-backdrop" type="button" aria-label="关闭侧栏" tabindex="-1" hidden></button>
+    <aside class="left" id="left-drawer" aria-label="图层和语言">
+      <div class="drawer-heading">
+        <h2>图层和语言</h2>
+        <button id="close-left-drawer" type="button" aria-label="关闭图层侧栏">×</button>
+      </div>
       <details class="side-menu" id="language-menu">
         <summary><span>语言</span><span class="menu-current" id="language-summary"></span></summary>
         <div class="side-menu-content">
@@ -82,7 +91,11 @@
       </div>
     </section>
 
-    <aside class="right" aria-label="页面和属性">
+    <aside class="right" id="right-drawer" aria-label="页面和属性">
+      <div class="drawer-heading">
+        <h2>页面和属性</h2>
+        <button id="close-right-drawer" type="button" aria-label="关闭页面侧栏">×</button>
+      </div>
       <details class="side-menu" id="page-menu">
         <summary><span>页面</span><span class="menu-current" id="page-summary"></span></summary>
         <div class="side-menu-content">

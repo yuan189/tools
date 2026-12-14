@@ -101,8 +101,6 @@ dialog::backdrop { background: #1c1710a1; }
   .toolbar, .stage-footer { padding-inline: 8px; }
 }
 
-.align-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
-.align-grid button { padding-inline: 1px; font-size: 11px; white-space: normal; }
 #multi-select[aria-pressed="true"], .format-buttons button[aria-pressed="true"] {
   background: #f5e4d7; border-color: #c88469; color: #8e321d;
 }

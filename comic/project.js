@@ -16,7 +16,7 @@ export const makeBubble = (x, y, w, h) => ({
   id: id('line'), kind: 'bubble', name: '对白', x, y, w, h, texts: {},
   shape: 'rounded', fill: '#fff9e9', stroke: '#33261f', strokeWidth: 4,
   textColor: '#33261f', font: '', fontSize: 32, align: 'center', padding: 16,
-  corner: 33, tail: 'bottom', tailAnchor: 72, tailWidth: 48, tailX: w * .83, tailY: h + 53
+  corner: 33, tail: 'bottom', tailAnchor: 72, tailWidth: 48, tailBend: 0, tailX: w * .83, tailY: h + 53
 });
 
 export const makeText = (x, y, w, h, locale) => ({
@@ -122,7 +122,7 @@ export function validate(bundle) {
         !['none', 'top', 'left', 'right', 'bottom'].includes(layer.tail) ||
         !color(layer.fill) || !color(layer.stroke) || !finite(layer.strokeWidth, 0, 40) ||
         !finite(layer.corner, 0, 400) || !finite(layer.tailAnchor, 0, 100) || !finite(layer.tailWidth, 0, 400) ||
-        !finite(layer.tailX, -4096, 8192) || !finite(layer.tailY, -4096, 8192)) fail();
+        !finite(layer.tailBend ?? 0, -80, 80) || !finite(layer.tailX, -4096, 8192) || !finite(layer.tailY, -4096, 8192)) fail();
       if (isRevealed(layer)) sequence.add(layer.id);
     }
     if (page.order.length !== sequence.size || page.order.some(key => !sequence.delete(key))) fail();

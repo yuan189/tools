@@ -42,17 +42,6 @@
         </div>
       </section>
       <section>
-        <div class="section-heading"><h2>对齐</h2><span id="selection-count"></span></div>
-        <label class="field"><span>对齐基准</span><select id="align-reference">
-          <option value="selection">选中图层</option><option value="active">最后选中图层</option><option value="page">页面</option>
-        </select></label>
-        <div class="align-grid" id="align-actions">
-          <button type="button" data-align="left">左对齐</button><button type="button" data-align="center">水平居中</button><button type="button" data-align="right">右对齐</button>
-          <button type="button" data-align="top">顶对齐</button><button type="button" data-align="middle">垂直居中</button><button type="button" data-align="bottom">底对齐</button>
-          <button type="button" data-align="across">横向等距</button><button type="button" data-align="down">纵向等距</button>
-        </div>
-      </section>
-      <section>
         <div class="section-heading"><h2>对白顺序</h2><button id="sync-order" type="button">按图层排序</button></div>
         <ol id="dialogue-order" class="list"></ol>
       </section>
@@ -67,6 +56,7 @@
         <button id="undo" type="button" aria-label="撤销" title="撤销（Ctrl / ⌘ Z）">↶</button>
         <button id="redo" type="button" aria-label="重做" title="重做（Ctrl / ⌘ Shift Z）">↷</button>
         <span class="fill"></span>
+        <button id="corner-snap" type="button" aria-pressed="true" title="图层角点靠近其他角点时，显示水平或垂直虚线并吸附">边角对齐</button>
         <button id="preview" type="button" aria-pressed="false">播放预览</button>
       </div>
       <div id="stage" class="stage">

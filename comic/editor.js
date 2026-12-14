@@ -1,5 +1,6 @@
 import { clamp, drawPage, imagePath, panelCorners } from './render.js';
-import { alignmentTargets, projectPoint } from './alignment.js';
+import { layerCorners, projectPoint, snapCorners, snapGuides } from './alignment.js';
+import { bubbleGeometry, bubblePath, keepTailOutside, moveTailBend, moveTailRoot, moveTailWidth } from './bubble.js';
 import { builtInFont, readTextStyle, textRanges } from './typography.js';
 import { download, gamePackage, pagePng } from './export.js';
 import {
@@ -20,7 +21,12 @@ let project;
 let pageId;
 let selection = [];
 let multiSelect = false;
-let alignReference = 'selection';
+let cornerSnap = true;
+try {
+  cornerSnap = localStorage.getItem('comic-corner-snap') !== 'off';
+} catch {
+  // Keep alignment available when local storage is disabled.
+}
 const openDetails = new Set();
 let locale;
 let preview = null;
@@ -149,12 +155,6 @@ function renderLists() {
   $('layer-count').textContent = page.layers.length + ' 层';
   $('delete-layer').disabled = !current;
   $('multi-select').setAttribute('aria-pressed', String(multiSelect));
-  $('selection-count').textContent = selection.length ? '已选 ' + selection.length + ' 层' : '';
-  $('align-reference').value = alignReference;
-  for (const control of $('align-actions').querySelectorAll('button')) {
-    const distribution = ['across', 'down'].includes(control.dataset.align);
-    control.disabled = selection.length < (distribution ? 3 : alignReference === 'page' ? 1 : 2);
-  }
   const canMove = direction => selection.length === 1 && page.layers[currentIndex + direction] &&
     (current.kind === 'image') === (page.layers[currentIndex + direction].kind === 'image');
   $('layer-front').disabled = !canMove(1);
@@ -322,7 +322,7 @@ function renderInspector() {
   heading.append(makeNode('h2', '', selection.length === 1 ? names[current.kind] : '图层属性'));
   inspector.replaceChildren(heading);
   if (!current || selection.length > 1) {
-    inspector.append(makeNode('p', 'empty', selection.length > 1 ? '可一起拖动或使用左侧对齐工具。' : '在画布或图层列表中选中一层。'));
+    inspector.append(makeNode('p', 'empty', selection.length > 1 ? '可一起拖动，开启边角对齐可吸附其他图层。' : '在画布或图层列表中选中一层。'));
     return;
   }
 
@@ -359,7 +359,9 @@ function renderInspector() {
     selectField(current, 'tail', '尾巴位置', [['bottom', '下'], ['top', '上'], ['left', '左'], ['right', '右'], ['none', '无']], () => setTailTip(current)));
   if (current.tail !== 'none') {
     inspector.append(grid(prop('tailAnchor', '尾巴起点 %', 0, 100), prop('tailWidth', '尾巴宽度', 0, 400)),
-      grid(prop('tailX', '尾尖 X', -4096, 8192), prop('tailY', '尾尖 Y', -4096, 8192)));
+      grid(prop('tailX', '尾尖 X', -4096, 8192), prop('tailY', '尾尖 Y', -4096, 8192)),
+      inputField(current, 'tailBend', '尾巴弯曲', 'number', -80, 80, 0),
+      makeNode('p', 'empty', '在画布拖动尾根、尾尖、宽度或弯曲控制点。'));
   }
 }
 
@@ -380,6 +382,7 @@ function render() {
   $('page-color').value = page.color;
   $('undo').disabled = !past.length;
   $('redo').disabled = !future.length;
+  $('corner-snap').setAttribute('aria-pressed', String(cornerSnap));
   $('preview').textContent = preview === null ? '播放预览' : '结束预览';
   $('preview').setAttribute('aria-pressed', String(preview !== null));
   $('play-controls').hidden = preview === null;
@@ -404,7 +407,12 @@ function handles(layer) {
       .concat({ key: 'size', point: projectPoint(layer, layer.w, layer.h / 2) });
   }
   const points = [{ key: 'size', point: projectPoint(layer, layer.w, layer.h) }];
-  if (layer.kind === 'bubble' && layer.tail !== 'none') points.push({ key: 'tail', point: projectPoint(layer, layer.tailX, layer.tailY) });
+  if (layer.kind === 'bubble' && layer.tail !== 'none') {
+    const geometry = bubbleGeometry(layer);
+    for (const key of ['root', 'tip', 'width', 'bend']) {
+      points.push({ key: 'tail-' + key, point: projectPoint(layer, ...geometry[key]) });
+    }
+  }
   return points;
 }
 
@@ -429,13 +437,33 @@ function draw() {
   drawPage(ctx, page, project, images, { locale, visible: preview === null ? null : new Set(page.order.slice(0, preview)) });
   if (preview !== null) return;
   for (const layer of selectedLayers()) drawSelection(layer, scale);
+  if (drag?.guides?.length) drawGuides(drag.guides, scale);
+}
+
+function drawGuides(guides, scale) {
+  ctx.save();
+  ctx.lineWidth = 1.5 / scale;
+  ctx.strokeStyle = '#007f92';
+  ctx.fillStyle = '#007f92';
+  ctx.setLineDash([5 / scale, 4 / scale]);
+  for (const { axis, source, target } of guides) {
+    const coordinate = target[axis];
+    const start = Math.min(source[1 - axis], target[1 - axis]) - 16 / scale;
+    const end = Math.max(source[1 - axis], target[1 - axis]) + 16 / scale;
+    ctx.beginPath();
+    ctx.moveTo(...(axis === 0 ? [coordinate, start] : [start, coordinate]));
+    ctx.lineTo(...(axis === 0 ? [coordinate, end] : [end, coordinate]));
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(...target, 2.5 / scale, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
 }
 
 function drawSelection(layer, scale) {
-  const points = layer.kind === 'image' ? layer.corners : panelCorners;
   ctx.beginPath();
-  points.forEach(([x, y], index) => {
-    const position = projectPoint(layer, x * layer.w, y * layer.h);
+  layerCorners(layer).forEach((position, index) => {
     if (index) ctx.lineTo(...position);
     else ctx.moveTo(...position);
   });
@@ -448,8 +476,43 @@ function drawSelection(layer, scale) {
   ctx.stroke();
   ctx.setLineDash([]);
   if (selection.length > 1) return;
-  for (const { key, point: [x, y] } of handles(layer)) {
+  const controls = handles(layer);
+  const tail = new Map(controls.filter(({ key }) => String(key).startsWith('tail-'))
+    .map(({ key, point }) => [key.slice(5), point]));
+  if (tail.size) {
+    ctx.save();
+    ctx.setLineDash([3 / scale, 3 / scale]);
+    ctx.strokeStyle = '#126f7c';
+    ctx.lineWidth = 1 / scale;
+    ctx.beginPath();
+    ctx.moveTo(...tail.get('root'));
+    ctx.lineTo(...tail.get('bend'));
+    ctx.lineTo(...tail.get('tip'));
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  for (const { key, point: [x, y] } of controls) {
     const r = 5 / scale;
+    if (String(key).startsWith('tail-')) {
+      ctx.save();
+      ctx.lineWidth = 1.4 / scale;
+      ctx.strokeStyle = '#126f7c';
+      ctx.fillStyle = key === 'tail-tip' ? '#126f7c' : '#fffdf4';
+      ctx.beginPath();
+      if (key === 'tail-root') {
+        ctx.moveTo(x, y - r);
+        ctx.lineTo(x + r, y);
+        ctx.lineTo(x, y + r);
+        ctx.lineTo(x - r, y);
+        ctx.closePath();
+      } else if (key === 'tail-width') ctx.rect(x - r, y - r, r * 2, r * 2);
+      else ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      continue;
+    }
     ctx.fillStyle = key === 'size' ? '#aa3e23' : '#fff7e7';
     ctx.strokeStyle = '#aa3e23';
     ctx.fillRect(x - r, y - r, r * 2, r * 2);
@@ -468,10 +531,11 @@ function hitLayer(x, y) {
   const page = currentPage();
   return [...page.layers].reverse().find(layer => {
     const [localX, localY] = layerPoint(layer, x, y);
-    if (layer.kind !== 'image') return localX >= 0 && localX <= layer.w && localY >= 0 && localY <= layer.h;
+    if (layer.kind === 'text') return localX >= 0 && localX <= layer.w && localY >= 0 && localY <= layer.h;
     ctx.save();
     ctx.resetTransform();
-    const hit = ctx.isPointInPath(imagePath(layer), localX, localY);
+    const path = layer.kind === 'image' ? imagePath(layer) : bubblePath(bubbleGeometry(layer));
+    const hit = ctx.isPointInPath(path, localX, localY);
     ctx.restore();
     return hit;
   });
@@ -500,39 +564,84 @@ canvas.addEventListener('pointerdown', event => {
   }
   if (!selection.includes(layer.id)) chooseLayer(layer.id);
   const group = selectedLayers().map(item => [item, structuredClone(item)]);
-  drag = { layer, original: structuredClone(layer), group, x, y, key: handle?.key ?? 'move',
+  const original = structuredClone(layer);
+  const reference = currentPage().layers.filter(item => !selection.includes(item.id)).flatMap(layerCorners);
+  drag = { layer, original, group, x, y, key: handle?.key ?? 'move', handle: handle?.point, reference,
+    tail: layer.kind === 'bubble' && layer.tail !== 'none' ? bubbleGeometry(original) : null,
     before: snapshot(), pointer: event.pointerId };
   canvas.setPointerCapture(event.pointerId);
   canvas.style.cursor = 'grabbing';
 });
 
+function dragSnap(points) {
+  if (!cornerSnap) return { offset: [0, 0], matches: [] };
+  const tolerance = 7 * currentPage().width / canvas.getBoundingClientRect().width;
+  return snapCorners(points, drag.reference, tolerance);
+}
+
+function updateTailDrag(layer, key, cursor, delta) {
+  const { original, tail } = drag;
+  if (key === 'tail-tip') {
+    layer.tailX = clamp(Math.round(original.tailX + delta[0]), -4096, 8192);
+    layer.tailY = clamp(Math.round(original.tailY + delta[1]), -4096, 8192);
+    layer.tail = original.tail;
+    layer.tailAnchor = original.tailAnchor;
+    const geometry = bubbleGeometry(layer);
+    if (geometry.outside && !geometry.curves && layer.tailWidth > 0) moveTailRoot(layer, geometry.tip);
+  } else if (key === 'tail-root') {
+    layer.tailX = original.tailX;
+    layer.tailY = original.tailY;
+    moveTailRoot(layer, [tail.root[0] + delta[0], tail.root[1] + delta[1]]);
+    keepTailOutside(layer, tail);
+  } else if (key === 'tail-width') {
+    moveTailWidth(layer, tail, cursor);
+  } else {
+    moveTailBend(layer, tail, [tail.bend[0] + delta[0], tail.bend[1] + delta[1]]);
+  }
+}
+
 canvas.addEventListener('pointermove', event => {
   if (!drag || drag.pointer !== event.pointerId) return;
   const [x, y] = eventPoint(event);
   const { layer, original, key } = drag;
-  const [dx, dy] = layerPoint(original, x, y);
-  const [startX, startY] = layerPoint(original, drag.x, drag.y);
-  if (Math.hypot(x - drag.x, y - drag.y) < 1 && !drag.edited) return;
+  const delta = [x - drag.x, y - drag.y];
+  if (Math.hypot(...delta) < 1 && !drag.edited) return;
   drag.edited = true;
+  drag.guides = [];
 
   if (key === 'move') {
+    const moving = drag.group.flatMap(([, start]) => layerCorners(start)).map(([px, py]) => [px + delta[0], py + delta[1]]);
+    const snap = dragSnap(moving);
     for (const [item, start] of drag.group) {
-      item.x = clamp(Math.round(start.x + x - drag.x), -8192, 8192);
-      item.y = clamp(Math.round(start.y + y - drag.y), -8192, 8192);
+      item.x = clamp(Math.round(start.x + delta[0] + snap.offset[0]), -8192, 8192);
+      item.y = clamp(Math.round(start.y + delta[1] + snap.offset[1]), -8192, 8192);
     }
-  } else if (key === 'size') {
-    layer.w = clamp(Math.round(original.w + dx - startX), 24, 4096);
-    layer.h = clamp(Math.round(original.h + dy - startY), 24, 4096);
-    if (layer.kind === 'bubble') {
-      layer.tailX = clamp(Math.round(original.tailX + (layer.w - original.w) * original.tailAnchor / 100), -4096, 8192);
-      layer.tailY = clamp(Math.round(original.tailY + (layer.h - original.h) * (original.tail === 'bottom' ? 1 : .5)), -4096, 8192);
-    }
-  } else if (key === 'tail') {
-    layer.tailX = clamp(Math.round(original.tailX + dx - startX), -4096, 8192);
-    layer.tailY = clamp(Math.round(original.tailY + dy - startY), -4096, 8192);
+    drag.guides = snapGuides(snap.matches, drag.group.flatMap(([item]) => layerCorners(item)), .51);
+  } else if (String(key).startsWith('tail-')) {
+    const cursor = layerPoint(original, x, y);
+    const start = layerPoint(original, drag.x, drag.y);
+    updateTailDrag(layer, key, cursor, [cursor[0] - start[0], cursor[1] - start[1]]);
   } else {
-    layer.corners[key] = [round(clamp(original.corners[key][0] + (dx - startX) / layer.w, 0, 1)),
-      round(clamp(original.corners[key][1] + (dy - startY) / layer.h, 0, 1))];
+    const desired = [drag.handle[0] + delta[0], drag.handle[1] + delta[1]];
+    const snap = key === 'size' && layer.kind === 'image' ? { offset: [0, 0], matches: [] } : dragSnap([desired]);
+    const position = layerPoint(original, desired[0] + snap.offset[0], desired[1] + snap.offset[1]);
+    let actual;
+    if (key === 'size') {
+      const width = position[0];
+      const height = layer.kind === 'image' ? position[1] + original.h / 2 : position[1];
+      layer.w = clamp(Math.round(width), 24, 4096);
+      layer.h = clamp(Math.round(height), 24, 4096);
+      if (drag.tail) {
+        const { root } = bubbleGeometry(layer);
+        layer.tailX = clamp(Math.round(original.tailX + root[0] - drag.tail.root[0]), -4096, 8192);
+        layer.tailY = clamp(Math.round(original.tailY + root[1] - drag.tail.root[1]), -4096, 8192);
+      }
+      actual = projectPoint(layer, layer.w, layer.h);
+    } else {
+      layer.corners[key] = [round(clamp(position[0] / layer.w, 0, 1)), round(clamp(position[1] / layer.h, 0, 1))];
+      actual = layerCorners(layer)[key];
+    }
+    drag.guides = snapGuides(snap.matches, [actual], Math.max(1, layer.w * .0008, layer.h * .0008));
   }
   draw();
 });
@@ -776,15 +885,15 @@ function bind() {
     $('text-content').select();
   });
   on('multi-select', 'click', () => { multiSelect = !multiSelect; renderLists(); });
-  on('align-reference', 'change', event => { alignReference = event.target.value; renderLists(); });
-  for (const control of $('align-actions').querySelectorAll('button')) {
-    control.addEventListener('click', () => {
-      const targets = alignmentTargets(selectedLayers(), currentPage(), control.dataset.align, alignReference);
-      change(() => {
-        for (const { layer, axis, value } of targets) layer[axis] = clamp(Math.round(value), -8192, 8192);
-      });
-    });
-  }
+  on('corner-snap', 'click', () => {
+    cornerSnap = !cornerSnap;
+    $('corner-snap').setAttribute('aria-pressed', String(cornerSnap));
+    try {
+      localStorage.setItem('comic-corner-snap', cornerSnap ? 'on' : 'off');
+    } catch {
+      // The current session still keeps the setting.
+    }
+  });
   canvas.addEventListener('dblclick', () => {
     if (preview === null && selection.length === 1) $('text-content')?.focus();
   });

@@ -3,6 +3,7 @@ import { layerCorners, projectPoint, snapCorners, snapGuides } from './alignment
 import { bubbleGeometry, bubblePath, keepTailOutside, moveTailBend, moveTailRoot, moveTailWidth } from './bubble.js';
 import { builtInFont, readTextStyle, textRanges } from './typography.js';
 import { download, gamePackage, pagePng } from './export.js';
+import { gestureAnchor, imageTransform, transformImage } from './image-content.js';
 import {
   demoProject, id, isRevealed, loadFont, loadImage, localePattern, makeBubble, makeImage, makePage,
   makeProject, makeText, pack, readCache, readData, validate, writeCache
@@ -31,11 +32,20 @@ const openDetails = new Set();
 let locale;
 let preview = null;
 let drag;
+let imageEditId = null;
+let imageGesture = null;
+let wheelEdit = null;
 let manualSaveTimer;
 let busy = false;
 
 const currentPage = () => project.pages.find(page => page.id === pageId) || project.pages[0];
 const activeLayer = () => currentPage().layers.find(layer => layer.id === selection.at(-1));
+function selectedImage() {
+  if (preview !== null || selection.length !== 1) return null;
+  const layer = activeLayer();
+  return layer?.kind === 'image' ? layer : null;
+}
+const editingImage = () => imageEditId ? selectedImage() : null;
 const selectedLayers = () => selection.map(key => currentPage().layers.find(layer => layer.id === key)).filter(Boolean);
 const setSelection = key => { selection = key ? [key] : []; };
 const status = message => { $('status').textContent = message; };
@@ -58,6 +68,7 @@ function autoSave() {
 }
 
 function remember(previous) {
+  wheelEdit = null;
   past.push(previous);
   if (past.length > 60) past.shift();
   future.length = 0;
@@ -72,6 +83,7 @@ function change(update, message) {
 }
 
 function restore(state) {
+  wheelEdit = null;
   ({ project, pageId, selection, locale } = state);
   preview = null;
   autoSave();
@@ -79,14 +91,14 @@ function restore(state) {
 }
 
 function undo() {
-  if (busy || drag || !past.length) return;
+  if (busy || drag || imageGesture || !past.length) return;
   future.push(snapshot());
   restore(past.pop());
   status('已撤销');
 }
 
 function redo() {
-  if (busy || drag || !future.length) return;
+  if (busy || drag || imageGesture || !future.length) return;
   past.push(snapshot());
   restore(future.pop());
   status('已重做');
@@ -196,6 +208,7 @@ function inputField(target, key, title, type, min, max, fallback) {
     input.maxLength = type === 'textarea' ? 4000 : 80;
   }
   input.value = target[key] ?? fallback ?? '';
+  input.dataset.property = key;
   let firstEdit;
   if (type === 'textarea') {
     input.id = 'text-content';
@@ -377,6 +390,8 @@ function render() {
   $('language').replaceChildren(...options(project.locales.map(key => [key, labelFor(key)])));
   $('language').value = locale;
   $('page-name').value = page.name;
+  $('page-summary').textContent = page.name;
+  $('language-summary').textContent = labelFor(locale);
   $('page-width').value = page.width;
   $('page-height').value = page.height;
   $('page-color').value = page.color;
@@ -391,7 +406,30 @@ function render() {
   $('preview-next').disabled = preview === page.order.length && project.pages.indexOf(page) === project.pages.length - 1;
   $('dimensions').textContent = page.width + ' × ' + page.height + ' px';
   renderInspector();
+  updateImageTools();
   draw();
+}
+
+function updateImageTools() {
+  const layer = selectedImage();
+  if (layer?.id !== imageEditId) imageEditId = null;
+  const editing = Boolean(imageEditId);
+  $('edit-image').disabled = !layer;
+  $('edit-image').setAttribute('aria-pressed', String(editing));
+  $('image-tools').hidden = !editing;
+  canvas.classList.toggle('is-editing-image', editing);
+  canvas.setAttribute('aria-label', editing ? '拖动框内图片，使用滚轮或双指缩放' : '拖动图层移动，拖动控制点调整形状');
+  if (editing) updateImageValues(layer);
+}
+
+function updateImageValues(layer) {
+  $('image-zoom-value').textContent = layer.zoom + '%';
+  $('image-zoom-out').disabled = layer.zoom <= 10;
+  $('image-zoom-in').disabled = layer.zoom >= 500;
+  for (const key of ['zoom', 'offsetX', 'offsetY']) {
+    const control = $('inspector').querySelector('[data-property="' + key + '"]');
+    if (control && control !== document.activeElement) control.value = layer[key];
+  }
 }
 
 function layerPoint(layer, x, y) {
@@ -468,14 +506,15 @@ function drawSelection(layer, scale) {
     else ctx.moveTo(...position);
   });
   ctx.closePath();
+  const editing = layer.id === imageEditId;
   ctx.lineWidth = 1.5 / scale;
   ctx.strokeStyle = '#fff1ce';
   ctx.stroke();
   ctx.setLineDash([5 / scale, 4 / scale]);
-  ctx.strokeStyle = '#d65a30';
+  ctx.strokeStyle = editing ? '#126f7c' : '#d65a30';
   ctx.stroke();
   ctx.setLineDash([]);
-  if (selection.length > 1) return;
+  if (editing || selection.length > 1) return;
   const controls = handles(layer);
   const tail = new Map(controls.filter(({ key }) => String(key).startsWith('tail-'))
     .map(({ key, point }) => [key.slice(5), point]));
@@ -527,19 +566,101 @@ function eventPoint(event) {
     (event.clientY - bounds.top) * page.height / bounds.height];
 }
 
-function hitLayer(x, y) {
-  const page = currentPage();
-  return [...page.layers].reverse().find(layer => {
-    const [localX, localY] = layerPoint(layer, x, y);
-    if (layer.kind === 'text') return localX >= 0 && localX <= layer.w && localY >= 0 && localY <= layer.h;
-    ctx.save();
-    ctx.resetTransform();
-    const path = layer.kind === 'image' ? imagePath(layer) : bubblePath(bubbleGeometry(layer));
-    const hit = ctx.isPointInPath(path, localX, localY);
-    ctx.restore();
-    return hit;
-  });
+function layerContains(layer, x, y) {
+  const [localX, localY] = layerPoint(layer, x, y);
+  if (layer.kind === 'text') return localX >= 0 && localX <= layer.w && localY >= 0 && localY <= layer.h;
+  ctx.save();
+  ctx.resetTransform();
+  const path = layer.kind === 'image' ? imagePath(layer) : bubblePath(bubbleGeometry(layer));
+  const hit = ctx.isPointInPath(path, localX, localY);
+  ctx.restore();
+  return hit;
 }
+
+function hitLayer(x, y) {
+  return [...currentPage().layers].reverse().find(layer => layerContains(layer, x, y));
+}
+
+function rebaseImageGesture() {
+  imageGesture.origin = gestureAnchor(imageGesture.points);
+  imageGesture.initial = imageTransform(imageGesture.layer);
+}
+
+function startImageGesture(event, layer, pagePoint) {
+  if (!imageGesture) {
+    imageGesture = { layer, points: new Map(), original: imageTransform(layer), before: snapshot() };
+  }
+  if (imageGesture.points.size >= 2) return;
+  imageGesture.points.set(event.pointerId, layerPoint(layer, ...pagePoint));
+  rebaseImageGesture();
+  canvas.setPointerCapture(event.pointerId);
+  canvas.style.cursor = 'grabbing';
+}
+
+function moveImageGesture(event) {
+  if (!imageGesture?.points.has(event.pointerId)) return false;
+  const { layer, points, origin, initial } = imageGesture;
+  points.set(event.pointerId, layerPoint(layer, ...eventPoint(event)));
+  const focus = gestureAnchor(points);
+  const transform = transformImage(layer, initial, initial.zoom * focus.span / origin.span, origin.point, focus.point);
+  Object.assign(layer, transform);
+  updateImageValues(layer);
+  draw();
+  return true;
+}
+
+function endImageGesture(event, cancelled) {
+  if (!imageGesture?.points.has(event.pointerId)) return false;
+  const { layer, points, original, before } = imageGesture;
+  points.delete(event.pointerId);
+  if (!cancelled && points.size) {
+    rebaseImageGesture();
+    return true;
+  }
+  imageGesture = null;
+  if (cancelled) {
+    Object.assign(layer, original);
+    for (const pointer of points.keys()) {
+      if (canvas.hasPointerCapture(pointer)) canvas.releasePointerCapture(pointer);
+    }
+  } else if (Object.keys(original).some(key => layer[key] !== original[key])) remember(before);
+  canvas.style.cursor = '';
+  render();
+  return true;
+}
+
+function nudgeImageZoom(factor) {
+  const layer = editingImage();
+  if (!layer || busy || imageGesture) return;
+  const target = transformImage(layer, imageTransform(layer), layer.zoom * factor, [layer.w / 2, layer.h / 2]);
+  if (target.zoom !== layer.zoom) change(() => Object.assign(layer, target));
+}
+
+canvas.addEventListener('wheel', event => {
+  if (!project || busy || drag || imageGesture || !event.deltaY) return;
+  const layer = editingImage();
+  if (!layer || !layerContains(layer, ...eventPoint(event))) return;
+  event.preventDefault();
+  const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? canvas.clientHeight : 1;
+  const time = performance.now();
+  const edit = wheelEdit?.id === layer.id && time - wheelEdit.time < 280
+    ? wheelEdit : { id: layer.id, zoom: layer.zoom, before: null };
+  edit.time = time;
+  edit.zoom = clamp(edit.zoom * Math.exp(-clamp(event.deltaY * unit, -180, 180) * .0025), 10, 500);
+  const target = transformImage(layer, imageTransform(layer), edit.zoom, layerPoint(layer, ...eventPoint(event)));
+  if (target.zoom !== layer.zoom) {
+    if (!edit.before) {
+      edit.before = snapshot();
+      remember(edit.before);
+    }
+    Object.assign(layer, target);
+    $('undo').disabled = false;
+    $('redo').disabled = true;
+    updateImageValues(layer);
+    draw();
+  }
+  wheelEdit = edit;
+}, { passive: false });
 
 canvas.addEventListener('pointerdown', event => {
   if (!project || busy || drag || (event.pointerType === 'mouse' && event.button !== 0)) return;
@@ -548,9 +669,14 @@ canvas.addEventListener('pointerdown', event => {
     return;
   }
   const [x, y] = eventPoint(event);
+  const editing = editingImage();
+  if (imageGesture || (editing && !event.shiftKey && layerContains(editing, x, y))) {
+    startImageGesture(event, imageGesture?.layer || editing, [x, y]);
+    return;
+  }
   const current = activeLayer();
   const hitRadius = (event.pointerType === 'touch' ? 14 : 9) * currentPage().width / canvas.getBoundingClientRect().width;
-  const handle = selection.length === 1 && current && handles(current).map(handle => ({
+  const handle = !editing && selection.length === 1 && current && handles(current).map(handle => ({
     ...handle, distance: Math.hypot(handle.point[0] - x, handle.point[1] - y)
   })).sort((a, b) => a.distance - b.distance).find(item => item.distance <= hitRadius);
   const layer = handle ? current : hitLayer(x, y);
@@ -601,6 +727,7 @@ function updateTailDrag(layer, key, cursor, delta) {
 }
 
 canvas.addEventListener('pointermove', event => {
+  if (moveImageGesture(event)) return;
   if (!drag || drag.pointer !== event.pointerId) return;
   const [x, y] = eventPoint(event);
   const { layer, original, key } = drag;
@@ -647,6 +774,7 @@ canvas.addEventListener('pointermove', event => {
 });
 
 function endDrag(event, cancelled) {
+  if (endImageGesture(event, cancelled)) return;
   if (!drag || event.pointerId !== drag.pointer) return;
   if (cancelled) for (const [item, start] of drag.group) Object.assign(item, start);
   else if (drag.edited) remember(drag.before);
@@ -884,7 +1012,20 @@ function bind() {
     $('text-content').focus();
     $('text-content').select();
   });
-  on('multi-select', 'click', () => { multiSelect = !multiSelect; renderLists(); });
+  on('multi-select', 'click', () => {
+    multiSelect = !multiSelect;
+    if (multiSelect) imageEditId = null;
+    render();
+  });
+  on('edit-image', 'click', () => {
+    const layer = selectedImage();
+    if (!layer || busy || drag || imageGesture) return;
+    imageEditId = imageEditId === layer.id ? null : layer.id;
+    if (imageEditId) multiSelect = false;
+    render();
+  });
+  on('image-zoom-out', 'click', () => nudgeImageZoom(1 / 1.15));
+  on('image-zoom-in', 'click', () => nudgeImageZoom(1.15));
   on('corner-snap', 'click', () => {
     cornerSnap = !cornerSnap;
     $('corner-snap').setAttribute('aria-pressed', String(cornerSnap));
@@ -972,6 +1113,9 @@ function bind() {
       stepPreview(-1);
     } else if (preview !== null && event.key === 'Escape') {
       preview = null;
+      render();
+    } else if (imageEditId && !imageGesture && event.key === 'Escape') {
+      imageEditId = null;
       render();
     }
   });

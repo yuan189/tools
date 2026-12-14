@@ -111,3 +111,29 @@ dialog::backdrop { background: #1c1710a1; }
 .inspector-details > summary { cursor: pointer; margin-bottom: 8px; font-weight: 600; }
 .editor .field.check { display: flex; align-items: center; gap: 5px; }
 .field.check input[type="checkbox"] { width: auto; min-height: 0; accent-color: var(--accent); margin: 0; }
+
+.side-menu { border-bottom: 1px solid var(--line); }
+.side-menu > summary {
+  min-height: 44px; padding: 9px 14px; display: flex; align-items: center; gap: 8px;
+  font-size: 14px; font-weight: 600; cursor: pointer; list-style: none;
+}
+.side-menu > summary::-webkit-details-marker { display: none; }
+.side-menu > summary::after {
+  content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1px 1px 0;
+  transform: rotate(45deg); flex: none; margin: -3px 2px 0 0;
+}
+.side-menu[open] > summary::after { transform: rotate(225deg); margin-top: 3px; }
+.side-menu > summary:hover, .side-menu[open] > summary { background: #f1ece1; }
+.menu-current { margin-left: auto; color: var(--muted); font-size: 12px; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-menu-content > div, .side-menu-content > label, .side-menu-content > button { margin-inline: 14px; }
+.side-menu-content > .section-heading { margin-top: 12px; }
+.side-menu-content > button.wide { width: calc(100% - 28px); margin-bottom: 12px; }
+.side-menu-content > section:last-child { border-bottom: 0; }
+.image-tools {
+  flex: 1 0 100%; display: flex; align-items: center; justify-content: space-between; gap: 5px;
+  padding: 4px 6px 0; border-top: 1px solid var(--line); color: #12616d; font-size: 12px;
+}
+.image-tools button { min-height: 28px; }
+#image-zoom-value { min-width: 42px; text-align: center; font-variant-numeric: tabular-nums; }
+.toolbar #edit-image[aria-pressed="true"] { color: #12616d; border-color: #4c8b93; background: #e2edeb; }
+#page-canvas.is-editing-image { cursor: grab; }

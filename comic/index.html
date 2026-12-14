@@ -24,15 +24,15 @@
   </header>
 
   <main class="editor">
-    <aside class="left" aria-label="页面和图层">
-      <section>
-        <div class="section-heading"><h2>页面</h2><button id="add-page" type="button">＋ 新页</button></div>
-        <div id="pages" class="list"></div>
-        <div class="row page-actions">
-          <button id="page-up" type="button" aria-label="页面上移">↑</button><button id="page-down" type="button" aria-label="页面下移">↓</button>
-          <button id="delete-page" type="button">删除本页</button>
+    <aside class="left" aria-label="图层和语言">
+      <details class="side-menu" id="language-menu">
+        <summary><span>语言</span><span class="menu-current" id="language-summary"></span></summary>
+        <div class="side-menu-content">
+            <div class="section-heading"><h2>语言设置</h2><button id="add-language" type="button">＋ 语言</button></div>
+            <label class="field"><span>编辑与预览</span><select id="language"></select></label>
+            <button id="import-font" type="button" class="wide">＋ 导入本地字体</button>
         </div>
-      </section>
+      </details>
       <section>
         <div class="section-heading"><h2>图层</h2><div class="row"><span id="layer-count"></span><button id="multi-select" type="button" aria-pressed="false" title="开启多选；也可以按住 Shift 点击图层">多选</button></div></div>
         <div id="layers" class="list"></div>
@@ -52,12 +52,21 @@
         <button id="import-images" type="button">＋ 导入分镜</button>
         <button id="add-bubble" type="button">＋ 气泡</button>
         <button id="add-text" type="button">＋ 文字</button>
+        <button id="edit-image" type="button" aria-pressed="false" aria-controls="image-tools" disabled>调整框内图片</button>
         <span class="separator"></span>
         <button id="undo" type="button" aria-label="撤销" title="撤销（Ctrl / ⌘ Z）">↶</button>
         <button id="redo" type="button" aria-label="重做" title="重做（Ctrl / ⌘ Shift Z）">↷</button>
         <span class="fill"></span>
         <button id="corner-snap" type="button" aria-pressed="true" title="图层角点靠近其他角点时，显示水平或垂直虚线并吸附">边角对齐</button>
         <button id="preview" type="button" aria-pressed="false">播放预览</button>
+        <div class="image-tools" id="image-tools" hidden>
+          <span>拖动移图 · 滚轮或双指缩放</span>
+          <div class="row">
+            <button id="image-zoom-out" type="button" aria-label="缩小框内图片">−</button>
+            <span id="image-zoom-value"></span>
+            <button id="image-zoom-in" type="button" aria-label="放大框内图片">＋</button>
+          </div>
+        </div>
       </div>
       <div id="stage" class="stage">
         <canvas id="page-canvas" aria-label="拖动图层移动，拖动控制点调整形状"></canvas>
@@ -73,21 +82,29 @@
       </div>
     </section>
 
-    <aside class="right" aria-label="属性">
-      <section>
-        <div class="section-heading"><h2>语言</h2><button id="add-language" type="button">＋ 语言</button></div>
-        <label class="field"><span>编辑与预览</span><select id="language"></select></label>
-        <button id="import-font" type="button" class="wide">＋ 导入本地字体</button>
-      </section>
-      <section>
-        <div class="section-heading"><h2>页面设置</h2></div>
-        <label class="field"><span>名称</span><input id="page-name" maxlength="80"></label>
-        <div class="field-grid">
-          <label class="field"><span>宽度</span><input id="page-width" type="number" min="256" max="4096"></label>
-          <label class="field"><span>高度</span><input id="page-height" type="number" min="256" max="4096"></label>
+    <aside class="right" aria-label="页面和属性">
+      <details class="side-menu" id="page-menu">
+        <summary><span>页面</span><span class="menu-current" id="page-summary"></span></summary>
+        <div class="side-menu-content">
+          <section>
+            <div class="section-heading"><h2>页面</h2><button id="add-page" type="button">＋ 新页</button></div>
+            <div id="pages" class="list"></div>
+            <div class="row page-actions">
+              <button id="page-up" type="button" aria-label="页面上移">↑</button><button id="page-down" type="button" aria-label="页面下移">↓</button>
+              <button id="delete-page" type="button">删除本页</button>
+            </div>
+          </section>
+          <section>
+            <div class="section-heading"><h2>页面设置</h2></div>
+            <label class="field"><span>名称</span><input id="page-name" maxlength="80"></label>
+            <div class="field-grid">
+              <label class="field"><span>宽度</span><input id="page-width" type="number" min="256" max="4096"></label>
+              <label class="field"><span>高度</span><input id="page-height" type="number" min="256" max="4096"></label>
+            </div>
+            <label class="field inline"><span>纸张颜色</span><input id="page-color" type="color"></label>
+          </section>
         </div>
-        <label class="field inline"><span>纸张颜色</span><input id="page-color" type="color"></label>
-      </section>
+      </details>
       <section id="inspector" aria-label="图层属性"></section>
     </aside>
   </main>

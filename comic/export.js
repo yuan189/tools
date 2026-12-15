@@ -1,5 +1,5 @@
-import { clamp, bubbleBounds, drawBubble, drawPage, makeCanvas, png, textRect } from './render.js?v=mirror1';
-import { builtInFont, readTextStyle } from './typography.js';
+import { clamp, bubbleBounds, drawBubble, drawPage, makeCanvas, png, textRect } from './render.js?v=motion1';
+import { builtInFont, readTextStyle } from './typography.js?v=motion1';
 
 const encoder = new TextEncoder();
 const crcTable = new Uint32Array(256).map((_, index) => {
@@ -82,7 +82,7 @@ function textMetadata(layer) {
     text_alignment: layer.align,
     typography: {
       bold: style.bold, italic: style.italic, underline: style.underline, strike: style.strike,
-      auto_fit: style.autoFit, vertical: style.vertical, vertical_alignment: style.vAlign,
+      auto_fit: style.autoFit, vertical: style.vertical, column_direction: style.columns ?? "rtl", vertical_alignment: style.vAlign,
       tracking: style.tracking, line_height: style.lineHeight / 100, opacity: style.textOpacity / 100,
       stroke_color: style.textStroke, stroke_width: style.textStrokeWidth,
       shadow_color: style.shadowColor, shadow_blur: style.shadowBlur, shadow_offset: [style.shadowX, style.shadowY]

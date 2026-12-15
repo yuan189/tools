@@ -1,13 +1,14 @@
-import { clamp, drawPage, imagePath, panelCorners } from './render.js?v=mirror1';
+import { openMovie, nameNew, sortText } from './motion.js?v=motion1';
+import { clamp, drawPage, imagePath, panelCorners } from './render.js?v=motion1';
 import { layerCorners, projectPoint, snapCorners, snapGuides } from './alignment.js';
 import { bubbleGeometry, bubblePath, keepTailOutside, moveTailBend, moveTailRoot, moveTailWidth } from './bubble.js';
-import { builtInFont, readTextStyle, textRanges } from './typography.js';
-import { download, gamePackage, pagePng } from './export.js?v=mirror1';
+import { builtInFont, readTextStyle, textRanges } from './typography.js?v=motion1';
+import { download, gamePackage, pagePng } from './export.js?v=motion1';
 import { gestureAnchor, imageTransform, transformImage } from './image-content.js';
 import {
   demoProject, id, isRevealed, loadFont, loadImage, localePattern, makeBubble, makeImage, makePage,
   makeProject, makeText, pack, readCache, readData, validate, writeCache
-} from './project.js?v=mirror1';
+} from './project.js?v=motion1';
 
 const $ = key => document.getElementById(key);
 const canvas = $('page-canvas');
@@ -36,7 +37,6 @@ try {
 }
 const openDetails = new Set();
 let locale;
-let preview = null;
 let drag;
 let imageEditId = null;
 let imageGesture = null;
@@ -47,7 +47,7 @@ let busy = false;
 const currentPage = () => project.pages.find(page => page.id === pageId) || project.pages[0];
 const activeLayer = () => currentPage().layers.find(layer => layer.id === selection.at(-1));
 function selectedImage() {
-  if (preview !== null || selection.length !== 1) return null;
+  if (selection.length !== 1) return null;
   const layer = activeLayer();
   return layer?.kind === 'image' ? layer : null;
 }
@@ -91,7 +91,6 @@ function change(update, message) {
 function restore(state) {
   wheelEdit = null;
   ({ project, pageId, selection, locale } = state);
-  preview = null;
   autoSave();
   render();
 }
@@ -111,7 +110,6 @@ function redo() {
 }
 
 function chooseLayer(layerId, toggle = false) {
-  preview = null;
   if (toggle && layerId) {
     selection = selection.includes(layerId) ? selection.filter(key => key !== layerId) : [...selection, layerId];
   } else setSelection(layerId);
@@ -121,7 +119,6 @@ function chooseLayer(layerId, toggle = false) {
 function choosePage(page) {
   pageId = page.id;
   setSelection(null);
-  preview = null;
   render();
 }
 
@@ -329,6 +326,7 @@ function renderTextInspector(inspector, current) {
     grid(textProp('tracking', '字距'), textProp('lineHeight', '行距 %')),
     grid(checkField('竖排', style.vertical, checked => set('vertical', checked)),
       checkField('自动缩小适配', style.autoFit, checked => set('autoFit', checked))),
+    selectField(current, 'columns', '竖排列序', [['rtl','从右往左'],['ltr','从左往右']], null, 'rtl'),
     details('文字效果', grid(textProp('padding', '文字内边距'), textProp('textOpacity', '文字不透明度 %')),
       grid(textProp('textStroke', '文字描边颜色', 'color'), textProp('textStrokeWidth', '文字描边宽度')),
       grid(textProp('shadowColor', '文字阴影颜色', 'color'), textProp('shadowBlur', '阴影模糊')),
@@ -372,7 +370,7 @@ const groups = {
   border: ['边框', 'M3 4h18v16H3zM7 8h10v8H7z', 'stroke strokeWidth'],
   shape: ['气泡形状', 'M8 4h8a6 6 0 016 6v2a6 6 0 01-6 6H9l-5 4 1-5A6 6 0 012 12v-2a6 6 0 016-6z', 'shape corner'],
   tail: ['气泡尾巴', 'M2 4h6Q8 14 20 21Q14 10 15 4h7', 'tail tailAnchor tailWidth tailX tailY tailBend'],
-  align: ['排版与对齐', 'M3 5h18M6 10h12M3 15h18M6 20h12', 'align vAlign'],
+  align: ['排版与对齐', 'M3 5h18M6 10h12M3 15h18M6 20h12', 'align vAlign columns'],
   space: ['字距与行距', 'M3 6h18M3 18h18M9 10l-3 2 3 2M15 10l3 2-3 2M6 12h12', 'tracking lineHeight'],
   effect: ['文字效果', 'M10 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2zM19 2v6M16 5h6'],
   crop: ['图片缩放与裁切', 'M3 2v16h18M1 6h16v16M10 14L22 2M16 2h6v6', 'zoom offsetX offsetY fit'],
@@ -410,7 +408,7 @@ function showTool(key) {
 function renderDock() {
   const dock = $('dock');
   const layer = activeLayer();
-  dock.hidden = !drawerLayout.matches || preview !== null || selection.length !== 1;
+  dock.hidden = !drawerLayout.matches || selection.length !== 1;
   if (dock.hidden || dockLayer !== layer) {
     showTool(null);
     dock.scrollLeft = 0;
@@ -480,7 +478,7 @@ function renderInspector() {
   renderTextInspector(inspector, current);
   if (current.kind === 'text') {
     inspector.append(prop('rotation', '旋转 °', -180, 180),
-      checkField('加入逐条播放', current.reveal, reveal => change(() => {
+      checkField('加入游戏对白顺序', current.reveal, reveal => change(() => {
         current.reveal = reveal;
         const page = currentPage();
         if (reveal) page.order.push(current.id);
@@ -521,12 +519,6 @@ function render() {
   $('undo').disabled = !past.length;
   $('redo').disabled = !future.length;
   $('corner-snap').setAttribute('aria-pressed', String(cornerSnap));
-  $('preview').textContent = preview === null ? '播放预览' : '结束预览';
-  $('preview').setAttribute('aria-pressed', String(preview !== null));
-  $('play-controls').hidden = preview === null;
-  $('preview-step').textContent = (preview ?? 0) + ' / ' + page.order.length;
-  $('preview-back').disabled = preview === 0 && project.pages.indexOf(page) === 0;
-  $('preview-next').disabled = preview === page.order.length && project.pages.indexOf(page) === project.pages.length - 1;
   $('dimensions').textContent = page.width + ' × ' + page.height + ' px';
   renderInspector();
   renderDock();
@@ -597,8 +589,7 @@ function draw() {
     canvas.style.height = height + 'px';
   }
   ctx.setTransform(canvas.width / page.width, 0, 0, canvas.height / page.height, 0, 0);
-  drawPage(ctx, page, project, images, { locale, visible: preview === null ? null : new Set(page.order.slice(0, preview)) });
-  if (preview !== null) return;
+  drawPage(ctx, page, project, images, { locale });
   for (const layer of selectedLayers()) drawSelection(layer, scale);
   if (drag?.guides?.length) drawGuides(drag.guides, scale);
 }
@@ -789,10 +780,6 @@ canvas.addEventListener('wheel', event => {
 
 canvas.addEventListener('pointerdown', event => {
   if (!project || busy || drag || (event.pointerType === 'mouse' && event.button !== 0)) return;
-  if (preview !== null) {
-    stepPreview(1);
-    return;
-  }
   const [x, y] = eventPoint(event);
   const editing = editingImage();
   if (imageGesture || (editing && !event.shiftKey && layerContains(editing, x, y))) {
@@ -912,22 +899,6 @@ canvas.addEventListener('pointerup', event => endDrag(event, false));
 canvas.addEventListener('pointercancel', event => endDrag(event, true));
 canvas.addEventListener('lostpointercapture', event => endDrag(event, true));
 
-function stepPreview(direction) {
-  if (preview === null) return;
-  const page = currentPage();
-  const step = preview + direction;
-  if (step >= 0 && step <= page.order.length) {
-    preview = step;
-  } else {
-    const nextPage = project.pages[project.pages.indexOf(page) + direction];
-    if (!nextPage) return;
-    pageId = nextPage.id;
-    setSelection(null);
-    preview = direction === 1 ? 0 : nextPage.order.length;
-  }
-  render();
-}
-
 async function install(bundle) {
   validate(bundle);
   const newImages = new Map();
@@ -952,7 +923,6 @@ async function install(bundle) {
   locale = project.locales[0];
   pageId = project.pages[0].id;
   setSelection(null);
-  preview = null;
   past.length = 0;
   future.length = 0;
   autoSave();
@@ -977,7 +947,7 @@ function updateEditorAccess() {
       panel.removeAttribute('aria-modal');
     }
   }
-  for (const region of ['.stage', '.toolbar', '.play-controls']) {
+  for (const region of ['.stage', '.toolbar', '.stage-footer']) {
     document.querySelector(region).inert = busy;
   }
 }
@@ -1049,14 +1019,14 @@ async function importImages(files) {
       const ratio = Math.min(destination.width * .86 / bitmap.naturalWidth, destination.height * .58 / bitmap.naturalHeight);
       const width = Math.max(24, Math.round(bitmap.naturalWidth * ratio));
       const height = Math.max(24, Math.round(bitmap.naturalHeight * ratio));
-      const layer = makeImage(key, file.name.slice(0, 80),
+      const layer = makeImage(key, '',
         Math.round((destination.width - width) / 2) + (index % 6) * 12,
         Math.round((destination.height - height) / 2) + (index % 6) * 12, width, height);
-      const bubbleIndex = destination.layers.findIndex(item => item.kind === 'bubble');
+      nameNew(destination, layer);
+      const bubbleIndex = destination.layers.findIndex(item => item.kind !== 'image');
       destination.layers.splice(bubbleIndex < 0 ? destination.layers.length : bubbleIndex, 0, layer);
       if (target === currentPage().id) setSelection(layer.id);
     }
-    preview = null;
   }, '已导入 ' + ready.length + ' 张分镜' + (ready.length < files.length ? '，有文件无法读取。' : ''));
 }
 
@@ -1168,7 +1138,6 @@ function bind() {
     project.pages.push(page);
     pageId = page.id;
     setSelection(null);
-    preview = null;
   }));
   on('delete-page', 'click', () => {
     if (project.pages.length < 2) return;
@@ -1177,7 +1146,6 @@ function bind() {
       project.pages.splice(index, 1);
       pageId = project.pages[Math.min(index, project.pages.length - 1)].id;
       setSelection(null);
-      preview = null;
     }, '已删除页面，可以撤销。');
   });
   on('page-up', 'click', () => change(() => shiftList(project.pages, project.pages.indexOf(currentPage()), -1)));
@@ -1189,9 +1157,9 @@ function bind() {
     const layer = makeBubble(Math.round(page.width * .32), Math.round(page.height * .38), w, h);
     layer.font = builtInFont.id;
     layer.fontSize = clamp(Math.round(page.width / 28), 20, 72);
+    nameNew(page, layer);
     page.layers.push(layer);
     page.order.push(layer.id);
-    preview = null;
     setSelection(layer.id);
   }));
   on('add-text', 'click', () => {
@@ -1199,8 +1167,8 @@ function bind() {
       const page = currentPage();
       const layer = makeText(Math.round(page.width * .2), Math.round(page.height * .4),
         Math.round(page.width * .6), Math.round(page.height * .14), locale);
+      nameNew(page, layer);
       page.layers.push(layer);
-      preview = null;
       setSelection(layer.id);
     });
     focusText(true);
@@ -1229,7 +1197,7 @@ function bind() {
     }
   });
   canvas.addEventListener('dblclick', () => {
-    if (preview === null && selection.length === 1) focusText();
+    if (selection.length === 1) focusText();
   });
   on('delete-layer', 'click', () => {
     if (!selection.length) return;
@@ -1238,7 +1206,6 @@ function bind() {
       page.layers = page.layers.filter(layer => !selection.includes(layer.id));
       page.order = page.order.filter(key => !selection.includes(key));
       setSelection(null);
-      preview = null;
     }, '已删除图层，可以撤销。');
   });
   for (const [key, direction] of [['layer-front', 1], ['layer-back', -1]]) {
@@ -1247,10 +1214,12 @@ function bind() {
       shiftList(list, list.indexOf(activeLayer()), direction);
     }));
   }
+  for (const [key,sign] of [['read-left',1],['read-right',-1]]) {
+    on(key,'click',() => change(() => sortText(currentPage(),sign)));
+  }
   on('sync-order', 'click', () => change(() => {
     const page = currentPage();
     page.order = [...page.layers].reverse().filter(isRevealed).map(layer => layer.id);
-    preview = null;
   }, '已按图层列表从上到下排列对白。'));
   for (const [key, prop] of [['page-name', 'name'], ['page-width', 'width'], ['page-height', 'height'], ['page-color', 'color']]) {
     on(key, 'change', event => {
@@ -1285,11 +1254,9 @@ function bind() {
   on('locale-input', 'input', event => event.target.setCustomValidity(''));
   on('undo', 'click', undo);
   on('redo', 'click', redo);
-  on('preview', 'click', () => { preview = preview === null ? 0 : null; render(); });
-  on('preview-back', 'click', () => stepPreview(-1));
-  on('preview-next', 'click', () => stepPreview(1));
+  on('preview','click',() => openMovie(project,currentPage(),images,locale,change));
   document.addEventListener('keydown', event => {
-    if ($('language-dialog').open) return;
+    if ($('language-dialog').open || $('movie').open) return;
     if (drawer && event.key === 'Escape') {
       event.preventDefault();
       closeDrawer();
@@ -1304,15 +1271,6 @@ function bind() {
     } else if (command && event.key.toLowerCase() === 'y') {
       event.preventDefault();
       redo();
-    } else if (preview !== null && (event.key === 'ArrowRight' || (event.key === ' ' && !event.target.matches('button')))) {
-      event.preventDefault();
-      stepPreview(1);
-    } else if (preview !== null && event.key === 'ArrowLeft') {
-      event.preventDefault();
-      stepPreview(-1);
-    } else if (preview !== null && event.key === 'Escape') {
-      preview = null;
-      render();
     } else if (imageEditId && !imageGesture && event.key === 'Escape') {
       imageEditId = null;
       render();

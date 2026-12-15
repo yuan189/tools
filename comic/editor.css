@@ -71,8 +71,6 @@ h2 { font-size: 14px; margin: 0; }
 .canvas-area { width: 100%; height: 100%; min-width: 0; min-height: 0; display: grid; place-items: center; overflow: hidden; }
 #page-canvas { display: block; background: #fff; box-shadow: 0 14px 34px #39301e31, 0 0 0 1px #34271636; touch-action: none; cursor: default; }
 .stage-footer { justify-content: space-between; min-height: 39px; border-top: 1px solid #dcd4c7; color: #5d5448; font-size: 12px; }
-.play-controls { display: flex; align-items: center; gap: 6px; }
-.play-controls button { min-height: 25px; }
 .field { display: grid; gap: 4px; margin-bottom: 9px; min-width: 0; }
 .field span, .empty { color: var(--muted); font-size: 12px; }
 .field input:not([type="color"]), .field select, .field textarea {
@@ -194,3 +192,15 @@ dialog::backdrop { background: #1c1710a1; }
   #popover .format-buttons:empty { display:none }
   #paper-settings { padding:12px }
 }
+
+#movie { width:min(540px,98vw); padding:12px; max-height:95dvh; overflow:auto; }
+#movie-canvas { display:block; width:100%; height:38dvh; object-fit:contain; background:#201d19; border-radius:6px }
+#movie-msg { display:block; text-align:center; font-size:13px; margin:5px }
+#movie-settings { border:0; margin:0; padding:0; min-width:0 }
+#movie-time { flex:1; min-width:0; accent-color:var(--accent) }
+#movie .section-heading { margin:5px 0 }
+#movie-rows { max-height:26dvh; overflow:auto; overscroll-behavior:contain }
+#movie-rows > div { display:grid; grid-template-columns:minmax(0,1fr) 28% 18% 34px 34px; gap:4px; align-items:center; padding:6px 0; border-top:1px solid var(--line) }
+#movie-rows span { font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#movie-rows :is(input,select,button) { min-width:0; padding:2px; height:38px; border:1px solid var(--line); border-radius:6px; background:#fffcf5; color:inherit }
+@media(max-height:520px) { #movie-canvas { height:26dvh } #movie-rows { max-height:none } }

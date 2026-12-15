@@ -1,5 +1,5 @@
 import { bubbleGeometry, bubblePath } from './bubble.js';
-import { drawText } from './typography.js';
+import { drawText } from './typography.js?v=motion1';
 export const panelCorners = [[0, 0], [1, 0], [1, 1], [0, 1]];
 export const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
@@ -48,45 +48,51 @@ export function drawBubble(ctx, layer, locale, defaultLocale, fonts, includeText
   ctx.restore();
 }
 
-export function drawPage(ctx, page, project, images, { locale, visible, baseOnly = false } = {}) {
+export function drawPage(ctx, page, project, images, { locale, visible, animate, baseOnly = false } = {}) {
   ctx.fillStyle = page.color;
   ctx.fillRect(0, 0, page.width, page.height);
   for (const layer of page.layers) {
-    if (layer.kind !== 'image') {
-      if (baseOnly || (visible && (layer.kind === 'bubble' || layer.reveal) && !visible.has(layer.id))) continue;
-      if (layer.kind === 'bubble') {
-        drawBubble(ctx, layer, locale, project.locales[0], project.fonts);
-      } else {
-        ctx.save();
-        ctx.translate(layer.x, layer.y);
-        ctx.rotate(layer.rotation * Math.PI / 180);
-        drawText(ctx, layer, textRect(layer), locale, project.locales[0], project.fonts);
-        ctx.restore();
+    if (animate) ctx.save();
+    try {
+      if (animate && !animate(layer)) continue;
+      if (layer.kind !== 'image') {
+        if (baseOnly || (visible && (layer.kind === 'bubble' || layer.reveal) && !visible.has(layer.id))) continue;
+        if (layer.kind === 'bubble') {
+          drawBubble(ctx, layer, locale, project.locales[0], project.fonts);
+        } else {
+          ctx.save();
+          ctx.translate(layer.x, layer.y);
+          ctx.rotate(layer.rotation * Math.PI / 180);
+          drawText(ctx, layer, textRect(layer), locale, project.locales[0], project.fonts);
+          ctx.restore();
+        }
+        continue;
       }
-      continue;
+      const bitmap = images.get(layer.asset);
+      if (!bitmap) continue;
+      const path = imagePath(layer);
+      ctx.save();
+      ctx.translate(layer.x, layer.y);
+      ctx.rotate(layer.rotation * Math.PI / 180);
+      ctx.save();
+      ctx.clip(path);
+      const scale = (layer.fit === 'contain' ? Math.min : Math.max)(layer.w / bitmap.naturalWidth, layer.h / bitmap.naturalHeight) * layer.zoom / 100;
+      const w = bitmap.naturalWidth * scale;
+      const h = bitmap.naturalHeight * scale;
+      ctx.translate(layer.w / 2 + layer.offsetX, layer.h / 2 + layer.offsetY);
+      ctx.scale(layer.flipX ? -1 : 1, layer.flipY ? -1 : 1);
+      ctx.drawImage(bitmap, -w / 2, -h / 2, w, h);
+      ctx.restore();
+      if (layer.strokeWidth) {
+        ctx.strokeStyle = layer.stroke;
+        ctx.lineWidth = layer.strokeWidth;
+        ctx.lineJoin = 'round';
+        ctx.stroke(path);
+      }
+      ctx.restore();
+    } finally {
+      if (animate) ctx.restore();
     }
-    const bitmap = images.get(layer.asset);
-    if (!bitmap) continue;
-    const path = imagePath(layer);
-    ctx.save();
-    ctx.translate(layer.x, layer.y);
-    ctx.rotate(layer.rotation * Math.PI / 180);
-    ctx.save();
-    ctx.clip(path);
-    const scale = (layer.fit === 'contain' ? Math.min : Math.max)(layer.w / bitmap.naturalWidth, layer.h / bitmap.naturalHeight) * layer.zoom / 100;
-    const w = bitmap.naturalWidth * scale;
-    const h = bitmap.naturalHeight * scale;
-    ctx.translate(layer.w / 2 + layer.offsetX, layer.h / 2 + layer.offsetY);
-    ctx.scale(layer.flipX ? -1 : 1, layer.flipY ? -1 : 1);
-    ctx.drawImage(bitmap, -w / 2, -h / 2, w, h);
-    ctx.restore();
-    if (layer.strokeWidth) {
-      ctx.strokeStyle = layer.stroke;
-      ctx.lineWidth = layer.strokeWidth;
-      ctx.lineJoin = 'round';
-      ctx.stroke(path);
-    }
-    ctx.restore();
   }
 }
 

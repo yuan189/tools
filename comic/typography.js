@@ -131,7 +131,8 @@ export function drawText(ctx, layer, region, locale, defaultLocale, fonts) {
     ctx.textAlign = 'center';
     ctx.letterSpacing = '0px';
     lines.forEach((column, index) => {
-      const x = right - index * lineStep - size / 2;
+      const columnIndex = style.columns === 'ltr' ? lines.length-1-index : index;
+      const x = right - columnIndex * lineStep - size / 2;
       const top = region.y + alignment(region.h - column.length * glyphStep, style.vAlign, 'top', 'bottom');
       column.forEach((glyph, row) => paint(glyph, x, top + (row + .5) * glyphStep));
       const thickness = Math.max(1, size / 16);

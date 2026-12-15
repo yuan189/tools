@@ -87,6 +87,7 @@ export function validate(bundle) {
     if (!object(page) || !validId(page.id) || ids.has(page.id) || !name(page.name) || !color(page.color) ||
         !Number.isInteger(page.width) || !finite(page.width, 256, 4096) || !Number.isInteger(page.height) ||
         !finite(page.height, 256, 4096) || !Array.isArray(page.layers) || !Array.isArray(page.order)) fail();
+    if ('serial' in page && !Number.isSafeInteger(page.serial)) fail();
     ids.add(page.id);
     const sequence = new Set();
     let hasText = false;
@@ -94,6 +95,10 @@ export function validate(bundle) {
       if (!object(layer) || !validId(layer.id) || ids.has(layer.id) || !name(layer.name) ||
           !finite(layer.x, -8192, 8192) || !finite(layer.y, -8192, 8192) ||
           !finite(layer.w, 24, 4096) || !finite(layer.h, 24, 4096)) fail();
+      if (('rank' in layer && !Number.isSafeInteger(layer.rank)) ||
+          ('seconds' in layer && !finite(layer.seconds,.2,60)) ||
+          ('effect' in layer && !['pop','fade','instant','left','right','up','zoom'].includes(layer.effect)) ||
+          ('columns' in layer && !['ltr','rtl'].includes(layer.columns))) fail();
       ids.add(layer.id);
       if (layer.kind === 'image') {
         if (hasText || !color(layer.stroke) || !finite(layer.strokeWidth, 0, 40) || !validId(layer.asset) || !isImage(data[layer.asset]) || !['cover', 'contain'].includes(layer.fit) ||

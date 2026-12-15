@@ -1,4 +1,4 @@
-import { clamp, bubbleBounds, drawBubble, drawPage, makeCanvas, png, textRect } from './render.js';
+import { clamp, bubbleBounds, drawBubble, drawPage, makeCanvas, png, textRect } from './render.js?v=mirror1';
 import { builtInFont, readTextStyle } from './typography.js';
 
 const encoder = new TextEncoder();

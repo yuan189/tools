@@ -10,7 +10,7 @@ export const localePattern = /^[A-Za-z]{2,3}(?:_[A-Za-z0-9]{2,8})*$/;
 export const makeImage = (asset, name, x, y, w, h) => ({
   id: id('panel'), kind: 'image', asset, name, x, y, w, h,
   corners: panelCorners.map(point => [...point]), fit: 'cover', zoom: 100,
-  offsetX: 0, offsetY: 0, rotation: 0, stroke: '#30241d', strokeWidth: 5
+  offsetX: 0, offsetY: 0, flipX: false, flipY: false, rotation: 0, stroke: '#30241d', strokeWidth: 5
 });
 export const makeBubble = (x, y, w, h) => ({
   id: id('line'), kind: 'bubble', name: '对白', x, y, w, h, texts: {},
@@ -97,6 +97,7 @@ export function validate(bundle) {
       ids.add(layer.id);
       if (layer.kind === 'image') {
         if (hasText || !color(layer.stroke) || !finite(layer.strokeWidth, 0, 40) || !validId(layer.asset) || !isImage(data[layer.asset]) || !['cover', 'contain'].includes(layer.fit) ||
+            [layer.flipX, layer.flipY].some(value => value !== undefined && typeof value !== "boolean") ||
             !finite(layer.zoom, 10, 500) || !finite(layer.offsetX, -8192, 8192) || !finite(layer.offsetY, -8192, 8192) ||
             !finite(layer.rotation, -180, 180) || !Array.isArray(layer.corners) || layer.corners.length !== 4 ||
             !layer.corners.every(point => Array.isArray(point) && point.length === 2 &&

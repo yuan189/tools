@@ -1,13 +1,13 @@
-import { clamp, drawPage, imagePath, panelCorners } from './render.js';
+import { clamp, drawPage, imagePath, panelCorners } from './render.js?v=mirror1';
 import { layerCorners, projectPoint, snapCorners, snapGuides } from './alignment.js';
 import { bubbleGeometry, bubblePath, keepTailOutside, moveTailBend, moveTailRoot, moveTailWidth } from './bubble.js';
 import { builtInFont, readTextStyle, textRanges } from './typography.js';
-import { download, gamePackage, pagePng } from './export.js';
+import { download, gamePackage, pagePng } from './export.js?v=mirror1';
 import { gestureAnchor, imageTransform, transformImage } from './image-content.js';
 import {
   demoProject, id, isRevealed, loadFont, loadImage, localePattern, makeBubble, makeImage, makePage,
   makeProject, makeText, pack, readCache, readData, validate, writeCache
-} from './project.js';
+} from './project.js?v=mirror1';
 
 const $ = key => document.getElementById(key);
 const canvas = $('page-canvas');
@@ -352,7 +352,18 @@ function syncDockLayout() {
 }
 
 // Each menu exposes the original inspector inputs, preserving undo and live editing.
+function toggleMirror(layer, key) {
+  const offset = key === 'flipX' ? 'offsetX' : 'offsetY';
+  change(() => {
+    layer[key] = !layer[key];
+    // Reflect the current crop around the frame center, keeping drag axes screen-oriented.
+    layer[offset] = -layer[offset];
+  });
+}
+
 const groups = {
+  flipX: ['水平翻转', 'M12 2v20M9 5L2 19h7zM15 5l7 14h-7z'],
+  flipY: ['垂直翻转', 'M2 12h20M5 9L19 2v7zM5 15l14 7v-7z'],
   content: ['编辑文字', 'M4 5h10M4 10h6M4 15h3M10 20l1-4 9-9 3 3-9 9z'],
   size: ['字号', 'M2 6h12M8 6v14M15 11h7M18.5 11v9M5 20h6', 'fontSize'],
   ink: ['文字颜色', 'M6 16l6-13 6 13M8 12h8M3 21h18', 'textColor'],
@@ -409,7 +420,7 @@ function renderDock() {
   const order = {
     bubble: 'content size ink fill border tail shape format face align space effect geometry more',
     text: 'content size face ink format align space effect rotate geometry more',
-    image: 'move crop border geometry rotate more'
+    image: 'move crop flipX flipY border geometry rotate more'
   };
   const buttons = [];
   for (const key of order[layer.kind].split(' ')) {
@@ -417,8 +428,10 @@ function renderDock() {
       buttons.push(...$('inspector').querySelectorAll('.format-buttons button'));
       continue;
     }
+    const mirror = key === 'flipX' || key === 'flipY';
     const [title, icon] = groups[key];
     const item = button('', () => {
+      if (mirror) { showTool(null); return toggleMirror(layer, key); }
       if (key === 'move') { showTool(null); return $('edit-image').click(); }
       showTool(tool === key ? null : key);
       if (tool === 'content') $('text-content').focus();
@@ -427,6 +440,7 @@ function renderDock() {
     if (icon.startsWith('M')) item.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + icon + '"/></svg>';
     else item.textContent = icon;
     if (key === 'move') item.setAttribute('aria-pressed', String(imageEditId === layer.id));
+    else if (mirror) item.setAttribute('aria-pressed', String(Boolean(layer[key])));
     else item.dataset.tool = key;
     buttons.push(item);
   }
@@ -455,6 +469,7 @@ function renderInspector() {
   if (current.kind === 'image') {
     inspector.append(grid(prop('rotation', '旋转 °', -180, 180), prop('zoom', '图片缩放 %', 10, 500)),
       grid(prop('offsetX', '裁切偏移 X', -8192, 8192), prop('offsetY', '裁切偏移 Y', -8192, 8192)),
+      grid(...['flipX', 'flipY'].map(key => checkField(groups[key][0], Boolean(current[key]), () => toggleMirror(current, key)))),
       selectField(current, 'fit', '填充方式', [['cover', '填满裁切框'], ['contain', '显示整张图片']]),
       grid(inputField(current, 'stroke', '边框颜色', 'color'), prop('strokeWidth', '边框宽度', 0, 40)),
       makeNode('p', 'empty', '拖动四个控制点可调整分镜边缘。'),

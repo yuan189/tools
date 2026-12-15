@@ -76,7 +76,9 @@ export function drawPage(ctx, page, project, images, { locale, visible, baseOnly
     const scale = (layer.fit === 'contain' ? Math.min : Math.max)(layer.w / bitmap.naturalWidth, layer.h / bitmap.naturalHeight) * layer.zoom / 100;
     const w = bitmap.naturalWidth * scale;
     const h = bitmap.naturalHeight * scale;
-    ctx.drawImage(bitmap, (layer.w - w) / 2 + layer.offsetX, (layer.h - h) / 2 + layer.offsetY, w, h);
+    ctx.translate(layer.w / 2 + layer.offsetX, layer.h / 2 + layer.offsetY);
+    ctx.scale(layer.flipX ? -1 : 1, layer.flipY ? -1 : 1);
+    ctx.drawImage(bitmap, -w / 2, -h / 2, w, h);
     ctx.restore();
     if (layer.strokeWidth) {
       ctx.strokeStyle = layer.stroke;

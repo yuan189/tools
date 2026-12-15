@@ -151,6 +151,24 @@ function shiftList(list, index, direction) {
   [list[index], list[target]] = [list[target], list[index]];
 }
 
+function removeLayers(ids = selection) {
+  if (busy || drag || imageGesture || !ids.length) return;
+  const removed = new Set(ids);
+  change(() => {
+    const page = currentPage();
+    page.layers = page.layers.filter(l => !removed.has(l.id));
+    page.order = page.order.filter(id => !removed.has(id));
+    selection = selection.filter(id => !removed.has(id));
+  }, '已删除 ' + removed.size + ' 层，可以撤销。');
+}
+
+function trashButton(label, action) {
+  const control = button('', action, 'remove-layer', label);
+  control.title = label;
+  control.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg>';
+  return control;
+}
+
 function renderLists() {
   const page = currentPage();
   const current = activeLayer();
@@ -164,7 +182,9 @@ function renderLists() {
       event => chooseLayer(item.id, multiSelect || event.shiftKey));
     if (selection.length > 1 && item === current) itemEntry.dataset.primary = 'true';
     itemEntry.dataset.layer = item.id;
-    return itemEntry;
+    const row = makeNode('div', 'layer-row');
+    row.append(itemEntry, trashButton('删除' + item.name, () => removeLayers([item.id])));
+    return row;
   }));
   if (!page.layers.length) $('layers').append(makeNode('p', 'empty', '导入图片或添加气泡。'));
   $('layer-count').textContent = page.layers.length + ' 层';
@@ -360,6 +380,7 @@ function toggleMirror(layer, key) {
 }
 
 const groups = {
+  replace: ['替换分镜图片', 'M12 4H3v16h18V10M3 17l6-6 5 5 3-3 4 4M15 6h7m-3-3 3 3-3 3'],
   flipX: ['水平翻转', 'M12 2v20M9 5L2 19h7zM15 5l7 14h-7z'],
   flipY: ['垂直翻转', 'M2 12h20M5 9L19 2v7zM5 15l14 7v-7z'],
   content: ['编辑文字', 'M4 5h10M4 10h6M4 15h3M10 20l1-4 9-9 3 3-9 9z'],
@@ -408,17 +429,24 @@ function showTool(key) {
 function renderDock() {
   const dock = $('dock');
   const layer = activeLayer();
-  dock.hidden = !drawerLayout.matches || selection.length !== 1;
+  dock.hidden = !drawerLayout.matches || !layer;
   if (dock.hidden || dockLayer !== layer) {
     showTool(null);
     dock.scrollLeft = 0;
     dockLayer = layer;
   }
   if (dock.hidden) return;
+  const trash = trashButton('删除选中图层', () => removeLayers());
+  if (selection.length > 1) {
+    showTool(null);
+    dock.setAttribute('aria-label', '多选操作');
+    dock.replaceChildren(trash);
+    return;
+  }
   const order = {
     bubble: 'content size ink fill border tail shape format face align space effect geometry more',
     text: 'content size face ink format align space effect rotate geometry more',
-    image: 'move crop flipX flipY border geometry rotate more'
+    image: 'move replace crop flipX flipY border geometry rotate more'
   };
   const buttons = [];
   for (const key of order[layer.kind].split(' ')) {
@@ -429,6 +457,7 @@ function renderDock() {
     const mirror = key === 'flipX' || key === 'flipY';
     const [title, icon] = groups[key];
     const item = button('', () => {
+      if (key === 'replace') return pickReplacement();
       if (mirror) { showTool(null); return toggleMirror(layer, key); }
       if (key === 'move') { showTool(null); return $('edit-image').click(); }
       showTool(tool === key ? null : key);
@@ -439,11 +468,11 @@ function renderDock() {
     else item.textContent = icon;
     if (key === 'move') item.setAttribute('aria-pressed', String(imageEditId === layer.id));
     else if (mirror) item.setAttribute('aria-pressed', String(Boolean(layer[key])));
-    else item.dataset.tool = key;
+    else if (key !== 'replace') item.dataset.tool = key;
     buttons.push(item);
   }
   dock.setAttribute('aria-label', $('inspector').querySelector('h2').textContent);
-  dock.replaceChildren(...buttons);
+  dock.replaceChildren(...buttons, trash);
   showTool(tool);
 }
 
@@ -465,7 +494,7 @@ function renderInspector() {
     grid(prop('w', '宽度', 24, 4096), prop('h', '高度', 24, 4096)));
 
   if (current.kind === 'image') {
-    inspector.append(grid(prop('rotation', '旋转 °', -180, 180), prop('zoom', '图片缩放 %', 10, 500)),
+    inspector.append(button('替换分镜图片', pickReplacement, 'wide'), grid(prop('rotation', '旋转 °', -180, 180), prop('zoom', '图片缩放 %', 10, 500)),
       grid(prop('offsetX', '裁切偏移 X', -8192, 8192), prop('offsetY', '裁切偏移 Y', -8192, 8192)),
       grid(...['flipX', 'flipY'].map(key => checkField(groups[key][0], Boolean(current[key]), () => toggleMirror(current, key)))),
       selectField(current, 'fit', '填充方式', [['cover', '填满裁切框'], ['contain', '显示整张图片']]),
@@ -994,10 +1023,24 @@ async function run(work) {
   }
 }
 
-async function importImages(files) {
+function pickReplacement() {
+  const layer = selectedImage();
+  if (!layer || busy || drag || imageGesture) return;
+  showTool(null);
+  const input = $('image-input').cloneNode();
+  input.removeAttribute('id');
+  input.multiple = false;
+  input.onchange = () => {
+    const file = input.files[0];
+    if (file && selectedImage() === layer) run(() => importImages([file], layer));
+  };
+  input.click();
+}
+
+async function importImages(files, replacement = null) {
   if (!files.length) return;
   const target = currentPage().id;
-  status('正在导入分镜…');
+  status(replacement ? '正在替换图片…' : '正在导入分镜…');
   const ready = [];
   for (const file of files) {
     try {
@@ -1007,6 +1050,21 @@ async function importImages(files) {
     } catch {
       continue;
     }
+  }
+  if (replacement) {
+    if (!ready.length) {
+      status('图片读取失败，已保留原图。');
+      alert('无法读取这张图片，原图已保留。');
+      return;
+    }
+    if (selectedImage() !== replacement) return;
+    const [, raw, bitmap] = ready[0];
+    // Older snapshots and other frames may still reference the original asset.
+    const key = id('art');
+    data.set(key, raw);
+    images.set(key, bitmap);
+    change(() => { replacement.asset = key; }, '已替换分镜图片，可以撤销。');
+    return;
   }
   if (!ready.length) throw new Error('没有可读取的图片。支持 PNG、JPEG、WebP、AVIF、GIF 和 BMP。');
   change(() => {
@@ -1199,15 +1257,7 @@ function bind() {
   canvas.addEventListener('dblclick', () => {
     if (selection.length === 1) focusText();
   });
-  on('delete-layer', 'click', () => {
-    if (!selection.length) return;
-    change(() => {
-      const page = currentPage();
-      page.layers = page.layers.filter(layer => !selection.includes(layer.id));
-      page.order = page.order.filter(key => !selection.includes(key));
-      setSelection(null);
-    }, '已删除图层，可以撤销。');
-  });
+  on('delete-layer', 'click', () => removeLayers());
   for (const [key, direction] of [['layer-front', 1], ['layer-back', -1]]) {
     on(key, 'click', () => change(() => {
       const list = currentPage().layers;
@@ -1264,7 +1314,10 @@ function bind() {
     }
     if (event.target.matches('input, textarea, select') || drawer) return;
     const command = event.ctrlKey || event.metaKey;
-    if (command && event.key.toLowerCase() === 'z') {
+    if (event.key === 'Delete' && !event.repeat && selection.length) {
+      event.preventDefault();
+      removeLayers();
+    } else if (command && event.key.toLowerCase() === 'z') {
       event.preventDefault();
       if (event.shiftKey) redo();
       else undo();

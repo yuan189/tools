@@ -204,3 +204,9 @@ dialog::backdrop { background: #1c1710a1; }
 #movie-rows span { font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 #movie-rows :is(input,select,button) { min-width:0; padding:2px; height:38px; border:1px solid var(--line); border-radius:6px; background:#fffcf5; color:inherit }
 @media(max-height:520px) { #movie-canvas { height:26dvh } #movie-rows { max-height:none } }
+
+.layer-row { display:grid; grid-template-columns:minmax(0,1fr) 38px; gap:4px }
+.remove-layer svg { width:21px; height:21px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round }
+.layer-row .remove-layer, #dock .remove-layer { color:#a44230; padding:0; display:grid; place-items:center; min-height:38px }
+#dock .remove-layer { position:sticky; right:0; background:#fff6ed; border:1px solid #e7cabc; box-shadow:-5px 0 5px #f3f0e9 }
+#dock { scroll-padding-right:48px }

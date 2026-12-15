@@ -210,3 +210,14 @@ dialog::backdrop { background: #1c1710a1; }
 .layer-row .remove-layer, #dock .remove-layer { color:#a44230; padding:0; display:grid; place-items:center; min-height:38px }
 #dock .remove-layer { position:sticky; right:0; background:#fff6ed; border:1px solid #e7cabc; box-shadow:-5px 0 5px #f3f0e9 }
 #dock { scroll-padding-right:48px }
+
+.stage-footer { position:relative; min-width:0 }
+#bubble-actions { position:absolute; bottom:calc(100% + 2px); left:max(6px,env(safe-area-inset-left)); max-width:calc(100% - 14px); display:flex; gap:4px; align-items:center; z-index:3 }
+#bubble-actions button { display:flex; align-items:center; justify-content:center; white-space:nowrap; min-height:38px; padding:5px 10px; gap:6px; flex:none; box-shadow:0 1px 4px #34231217 }
+#bubble-actions #presets { color:#75391e; background:#fff3e7; border-color:#cc987a }
+#preset-strip { display:flex; gap:4px; overflow-x:auto; scrollbar-width:none }
+#preset-panel { position:absolute; left:0; bottom:calc(100% + 5px); background:var(--paper); width:min(340px,90vw); max-height:42dvh; overflow:auto; border:1px solid var(--line); border-radius:12px; padding:12px; box-shadow:0 5px 20px #39281433 }
+#preset-list > div { display:flex; gap:5px; margin-top:7px }
+#preset-list button:first-child { flex:1; min-width:0; justify-content:flex-start }
+#preset-list span { overflow:hidden; text-overflow:ellipsis }
+#bubble-actions i { width:19px; height:16px; border:2px solid; flex:none }

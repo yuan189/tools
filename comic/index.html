@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#222019">
   <title>漫画编辑台</title>
-  <link rel="stylesheet" href="./editor.css?v=swap1">
-  <script type="module" src="./editor.js?v=swap1"></script>
+  <link rel="stylesheet" href="./editor.css?v=preset1">
+  <script type="module" src="./editor.js?v=preset1"></script>
 </head>
 <body>
   <header class="topbar">
@@ -70,6 +70,16 @@
         </div>
       </div>
       <div class="stage-footer">
+        <div id="bubble-actions" hidden>
+          <button id="presets" aria-expanded="false" aria-controls="preset-panel">气泡预设 ▴</button>
+          <button id="duplicate" aria-label="复制气泡" title="复制气泡"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M5 16H3V5a2 2 0 012-2h11v2M11 14.5h7m-3.5-3.5v7"/></svg></button>
+          <div id="preset-strip"></div>
+          <div id="preset-panel" hidden>
+            <div class="section-heading"><h2>气泡预设</h2><button id="save-style">＋ 保存当前</button></div>
+            <p class="empty">点名称套用到所选气泡，点 ＋ 新建空白气泡。</p>
+            <div id="preset-list"></div>
+          </div>
+        </div>
         <div id="dock" role="group" aria-label="快捷属性" hidden></div>
         <div id="popover" hidden>
           <div class="section-heading"><h2 id="tool-title"></h2><button id="dismiss-tool" aria-label="收起属性">×</button></div>

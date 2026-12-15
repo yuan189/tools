@@ -2,13 +2,13 @@ import { openMovie, nameNew, sortText } from './motion.js?v=motion1';
 import { clamp, drawPage, imagePath, panelCorners } from './render.js?v=motion1';
 import { layerCorners, projectPoint, snapCorners, snapGuides } from './alignment.js';
 import { bubbleGeometry, bubblePath, keepTailOutside, moveTailBend, moveTailRoot, moveTailWidth } from './bubble.js';
-import { builtInFont, readTextStyle, textRanges } from './typography.js?v=motion1';
+import { builtInFont, readTextStyle, textDefaults, textRanges } from './typography.js?v=motion1';
 import { download, gamePackage, pagePng } from './export.js?v=motion1';
 import { gestureAnchor, imageTransform, transformImage } from './image-content.js';
 import {
   demoProject, id, isRevealed, loadFont, loadImage, localePattern, makeBubble, makeImage, makePage,
   makeProject, makeText, pack, readCache, readData, validate, writeCache
-} from './project.js?v=motion1';
+} from './project.js?v=preset1';
 
 const $ = key => document.getElementById(key);
 const canvas = $('page-canvas');
@@ -426,6 +426,102 @@ function showTool(key) {
   $('popover').scrollTop = 0;
 }
 
+// A preset is a text-free bubble template. Only style fields may be applied.
+function bubbleStyle(source) {
+  const style = {columns:'rtl', tailBend:0, seconds:1.5, effect:'pop', ...readTextStyle(source)};
+  const keys = ['w','h','shape','fill','stroke','strokeWidth','textColor','font','fontSize',
+    'align','padding','corner','tail','tailAnchor','tailWidth','tailBend','tailX','tailY',
+    'columns','seconds','effect',...Object.keys(textDefaults)];
+  return Object.fromEntries(keys.map(key => [key,style[key]]));
+}
+
+function togglePresets(open) {
+  $('preset-panel').hidden = !open;
+  $('presets').setAttribute('aria-expanded', String(open));
+}
+
+function insertBubble(source, duplicate) {
+  const page = currentPage();
+  const layer = makeBubble(0,0,source.w,source.h);
+  Object.assign(layer,bubbleStyle(source));
+  if (duplicate) layer.texts = structuredClone(source.texts);
+  const offset = (start,size,limit) => {
+    if (!duplicate) return Math.round((limit-size)/2);
+    const step = Math.max(18,Math.round(limit*.04));
+    return clamp(start + (start+size+step > limit ? -step : step),-8192,8192);
+  };
+  layer.x = offset(source.x,source.w,page.width);
+  layer.y = offset(source.y,source.h,page.height);
+  nameNew(page,layer);
+  page.layers.push(layer);
+  page.order.push(layer.id);
+  return layer.id;
+}
+
+function bubbleTargets() {
+  return selectedLayers().filter(l => l.kind === 'bubble');
+}
+
+function renderPresets() {
+  const targets = bubbleTargets();
+  const presets = project.bubblePresets || [];
+  $('bubble-actions').hidden = !targets.length && (selection.length > 0 || !presets.length);
+  $('duplicate').hidden = !targets.length;
+  $('save-style').disabled = targets.length !== 1;
+  togglePresets(false);
+  const strip = $('preset-strip'), list = $('preset-list');
+  strip.replaceChildren();
+  list.replaceChildren();
+  for (const preset of presets) {
+    const create = () => change(() => setSelection(insertBubble(preset,false)));
+    const apply = () => {
+      if (!targets.length) return create();
+      change(() => {
+        for (const layer of targets) Object.assign(layer,bubbleStyle(preset));
+      });
+    };
+    const chip = () => {
+      const b = button('',apply,'preset-chip',preset.name);
+      const swatch = makeNode('i');
+      Object.assign(swatch.style,{backgroundColor:preset.fill,borderColor:preset.stroke,
+        borderRadius:preset.shape === 'ellipse' ? '50%' : preset.shape === 'square' ? '0' : '5px'});
+      b.append(swatch,makeNode('span','',preset.name));
+      return b;
+    };
+    strip.append(chip());
+    const row = makeNode('div');
+    row.append(chip(),button('＋',create,'','用预设新建气泡'),
+      trashButton('删除预设'+preset.name,() => change(() => presets.splice(presets.indexOf(preset),1))));
+    list.append(row);
+  }
+}
+
+function bindPresets() {
+  on('presets','click',() => togglePresets($('preset-panel').hidden));
+  on('save-style','click',() => {
+    const [source] = bubbleTargets();
+    if (!source) return;
+    const label = prompt('气泡预设名称','预设'+((project.bubblePresets?.length || 0)+1))?.trim().slice(0,32);
+    if (!label) return;
+    const existing = project.bubblePresets?.find(p => p.name === label);
+    if (existing && !confirm('覆盖同名预设？')) return;
+    change(() => {
+      const preset = {...makeBubble(0,0,source.w,source.h),...bubbleStyle(source),name:label};
+      project.bubblePresets ??= [];
+      if (existing) project.bubblePresets.splice(project.bubblePresets.indexOf(existing),1);
+      project.bubblePresets.unshift(preset);
+    });
+    $('preset-strip').scrollLeft = 0;
+  });
+  on('duplicate','click',() => {
+    const targets = bubbleTargets();
+    if (targets.length) change(() => { selection = targets.map(l => insertBubble(l,true)); });
+  });
+  document.addEventListener('pointerdown',e => {
+    if (!e.target.closest('#bubble-actions')) togglePresets(false);
+  });
+}
+
 function renderDock() {
   const dock = $('dock');
   const layer = activeLayer();
@@ -551,6 +647,7 @@ function render() {
   $('dimensions').textContent = page.width + ' × ' + page.height + ' px';
   renderInspector();
   renderDock();
+  renderPresets();
   updateImageTools();
   draw();
 }
@@ -1134,6 +1231,7 @@ function nameFile(label) {
 }
 
 function bind() {
+  bindPresets();
   for (const side of ['left', 'right']) {
     if (side === 'right') on('open-' + side + '-drawer', 'click', event => openDrawer(side, event.currentTarget));
     on('close-' + side + '-drawer', 'click', () => closeDrawer());

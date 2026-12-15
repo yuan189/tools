@@ -83,7 +83,14 @@ export function validate(bundle) {
     if (!validId(key) || !object(font) || !name(font.name) || !['ttf', 'otf'].includes(font.extension) || !isFont(data[key])) fail();
   }
   const ids = new Set();
-  for (const page of project.pages) {
+  const pages = [...project.pages];
+  if ('bubblePresets' in project) {
+    const templates = project.bubblePresets;
+    if (!Array.isArray(templates) || templates.some(l => !object(l) || l.kind !== 'bubble')) fail();
+    // Validate templates with the same dimensions, font and style checks as regular bubbles.
+    pages.push({...makePage(), layers:templates, order:templates.map(l => l.id)});
+  }
+  for (const page of pages) {
     if (!object(page) || !validId(page.id) || ids.has(page.id) || !name(page.name) || !color(page.color) ||
         !Number.isInteger(page.width) || !finite(page.width, 256, 4096) || !Number.isInteger(page.height) ||
         !finite(page.height, 256, 4096) || !Array.isArray(page.layers) || !Array.isArray(page.order)) fail();

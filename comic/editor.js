@@ -1,14 +1,14 @@
-import { openMovie, nameNew, sortText } from './motion.js?v=motion1';
-import { clamp, drawPage, imagePath, panelCorners } from './render.js?v=motion1';
+import { openMovie, nameNew, sortText } from './motion.js?v=center1';
+import { clamp, drawPage, imagePath, panelCorners } from './render.js?v=center1';
 import { layerCorners, projectPoint, snapCorners, snapGuides } from './alignment.js';
 import { bubbleGeometry, bubblePath, keepTailOutside, moveTailBend, moveTailRoot, moveTailWidth } from './bubble.js';
-import { builtInFont, readTextStyle, textDefaults, textRanges } from './typography.js?v=motion1';
-import { download, gamePackage, pagePng } from './export.js?v=motion1';
+import { builtInFont, readTextStyle, textDefaults, textRanges } from './typography.js?v=center1';
+import { download, gamePackage, pagePng } from './export.js?v=center1';
 import { gestureAnchor, imageTransform, transformImage } from './image-content.js';
 import {
   demoProject, id, isRevealed, loadFont, loadImage, localePattern, makeBubble, makeImage, makePage,
   makeProject, makeText, pack, readCache, readData, validate, writeCache
-} from './project.js?v=preset1';
+} from './project.js?v=center1';
 
 const $ = key => document.getElementById(key);
 const canvas = $('page-canvas');
@@ -56,7 +56,6 @@ const selectedLayers = () => selection.map(key => currentPage().layers.find(laye
 const setSelection = key => { selection = key ? [key] : []; };
 const status = message => { $('status').textContent = message; };
 const snapshot = () => structuredClone({ project, pageId, selection, locale });
-const round = number => Math.round(number * 1000) / 1000;
 const labelFor = language => {
   const names = { zh_CN: '简体中文', zh_TW: '繁體中文', en: 'English', ja: '日本語', ko: '한국어' };
   return names[language] || language;
@@ -346,6 +345,7 @@ function renderTextInspector(inspector, current) {
     grid(textProp('tracking', '字距'), textProp('lineHeight', '行距 %')),
     grid(checkField('竖排', style.vertical, checked => set('vertical', checked)),
       checkField('自动缩小适配', style.autoFit, checked => set('autoFit', checked))),
+    checkField('符号居中', style.centerSymbols, checked => set('centerSymbols', checked)),
     selectField(current, 'columns', '竖排列序', [['rtl','从右往左'],['ltr','从左往右']], null, 'rtl'),
     details('文字效果', grid(textProp('padding', '文字内边距'), textProp('textOpacity', '文字不透明度 %')),
       grid(textProp('textStroke', '文字描边颜色', 'color'), textProp('textStrokeWidth', '文字描边宽度')),
@@ -930,6 +930,10 @@ canvas.addEventListener('pointerdown', event => {
   const group = selectedLayers().map(item => [item, structuredClone(item)]);
   const original = structuredClone(layer);
   const reference = currentPage().layers.filter(item => !selection.includes(item.id)).flatMap(layerCorners);
+  // A dragged crop vertex can align with any fixed vertex in the same frame.
+  if (layer.kind === 'image' && Number.isInteger(handle?.key)) {
+    reference.push(...layerCorners(original).filter((_, i) => i !== handle.key));
+  }
   drag = { layer, original, group, x, y, key: handle?.key ?? 'move', handle: handle?.point, reference,
     tail: layer.kind === 'bubble' && layer.tail !== 'none' ? bubbleGeometry(original) : null,
     before: snapshot(), pointer: event.pointerId };
@@ -1003,7 +1007,7 @@ canvas.addEventListener('pointermove', event => {
       }
       actual = projectPoint(layer, layer.w, layer.h);
     } else {
-      layer.corners[key] = [round(clamp(position[0] / layer.w, 0, 1)), round(clamp(position[1] / layer.h, 0, 1))];
+      layer.corners[key] = [clamp(position[0] / layer.w, 0, 1), clamp(position[1] / layer.h, 0, 1)];
       actual = layerCorners(layer)[key];
     }
     drag.guides = snapGuides(snap.matches, [actual], Math.max(1, layer.w * .0008, layer.h * .0008));

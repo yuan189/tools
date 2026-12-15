@@ -1,5 +1,5 @@
-import { drawPage } from './render.js?v=motion1';
-import { download } from './export.js?v=motion1';
+import { drawPage } from './render.js?v=center1';
+import { download } from './export.js?v=center1';
 
 const effects = { pop:'弹出', fade:'淡入', instant:'直接出现', left:'左侧滑入', right:'右侧滑入', up:'向上浮入', zoom:'缩放淡入' };
 const $ = id => document.getElementById(id);

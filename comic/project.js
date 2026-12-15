@@ -1,5 +1,5 @@
 import { makeCanvas, panelCorners } from './render.js';
-import { builtInFont, textDefaults, textRanges } from './typography.js';
+import { builtInFont, textDefaults, textRanges } from './typography.js?v=center1';
 
 export const id = prefix => prefix + '_' + crypto.randomUUID().replaceAll('-', '');
 export const makePage = () => ({

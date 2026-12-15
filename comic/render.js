@@ -1,5 +1,5 @@
 import { bubbleGeometry, bubblePath } from './bubble.js';
-import { drawText } from './typography.js?v=motion1';
+import { drawText } from './typography.js?v=center1';
 export const panelCorners = [[0, 0], [1, 0], [1, 1], [0, 1]];
 export const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 

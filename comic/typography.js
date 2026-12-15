@@ -7,7 +7,7 @@ export const builtInFont = {
 
 export const textDefaults = {
   bold: false, italic: false, underline: false, strike: false, autoFit: true,
-  vertical: false, vAlign: 'middle', tracking: 0, lineHeight: 127, textOpacity: 100,
+  centerSymbols: false, vertical: false, vAlign: 'middle', tracking: 0, lineHeight: 127, textOpacity: 100,
   textStroke: '#ffffff', textStrokeWidth: 0, shadowColor: '#2b201b', shadowBlur: 0,
   shadowX: 0, shadowY: 0
 };
@@ -125,6 +125,14 @@ export function drawText(ctx, layer, region, locale, defaultLocale, fonts) {
     ctx.fillText(content, x, y);
   }
 
+  // Center the ink, not the advance box. Full-width punctuation often has
+  // asymmetric side bearings, especially with CJK fonts.
+  function paintSymbol(glyph, cx, cy, metrics = ctx.measureText(glyph)) {
+    const {actualBoundingBoxLeft:left, actualBoundingBoxRight:right,
+      actualBoundingBoxAscent:above, actualBoundingBoxDescent:below} = metrics;
+    paint(glyph, cx + (left-right)/2, cy + (above-below)/2);
+  }
+  const symbol = /^[\p{P}\p{S}]/u;
   const blockSize = (lines.length - 1) * lineStep + size;
   if (style.vertical) {
     const right = region.x + alignment(region.w - blockSize, style.align, 'left', 'right') + blockSize;
@@ -134,7 +142,11 @@ export function drawText(ctx, layer, region, locale, defaultLocale, fonts) {
       const columnIndex = style.columns === 'ltr' ? lines.length-1-index : index;
       const x = right - columnIndex * lineStep - size / 2;
       const top = region.y + alignment(region.h - column.length * glyphStep, style.vAlign, 'top', 'bottom');
-      column.forEach((glyph, row) => paint(glyph, x, top + (row + .5) * glyphStep));
+      column.forEach((glyph, row) => {
+        const y = top + (row + .5) * glyphStep;
+        if (style.centerSymbols && symbol.test(glyph)) paintSymbol(glyph, x, y);
+        else paint(glyph, x, y);
+      });
       const thickness = Math.max(1, size / 16);
       if (style.underline) ctx.fillRect(x + size * .51, top, thickness, column.length * glyphStep);
       if (style.strike) ctx.fillRect(x - thickness / 2, top, thickness, column.length * glyphStep);
@@ -147,7 +159,22 @@ export function drawText(ctx, layer, region, locale, defaultLocale, fonts) {
     const width = ctx.measureText(line).width;
     const x = region.x + alignment(region.w - width, style.align, 'left', 'right');
     const y = top + index * lineStep + size / 2;
-    paint(line, x, y);
+    if (style.centerSymbols && /[\p{P}\p{S}]/u.test(line)) {
+      let cursor = x, start = 0;
+      for (const {segment, index} of segmenter(locale,'grapheme').segment(line)) {
+        if (!symbol.test(segment)) continue;
+        if (index > start) {
+          const run = line.slice(start,index);
+          paint(run,cursor,y);
+          cursor += ctx.measureText(run).width;
+        }
+        const metrics = ctx.measureText(segment);
+        paintSymbol(segment,cursor + (metrics.width-style.tracking)/2,y,metrics);
+        cursor += metrics.width;
+        start = index+segment.length;
+      }
+      if (start < line.length) paint(line.slice(start),cursor,y);
+    } else paint(line, x, y);
     const thickness = Math.max(1, size / 16);
     if (style.underline) ctx.fillRect(x, y + size * .42, width, thickness);
     if (style.strike) ctx.fillRect(x, y, width, thickness);

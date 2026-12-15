@@ -1,5 +1,5 @@
 import { makeCanvas, panelCorners } from './render.js';
-import { builtInFont, textDefaults, textRanges } from './typography.js?v=center1';
+import { builtInFont, layoutKeys, textDefaults, textRanges } from './typography.js?v=lang1';
 
 export const id = prefix => prefix + '_' + crypto.randomUUID().replaceAll('-', '');
 export const makePage = () => ({
@@ -90,6 +90,23 @@ export function validate(bundle) {
     // Validate templates with the same dimensions, font and style checks as regular bubbles.
     pages.push({...makePage(), layers:templates, order:templates.map(l => l.id)});
   }
+  // Validate localized text with the same rules as ordinary text layers.
+  const variants = makePage();
+  for (const page of pages) {
+    if (!Array.isArray(page?.layers)) fail();
+    for (const layer of page.layers) {
+      if (layer?.layouts === undefined) continue;
+      if (!object(layer.layouts) || layer.kind === 'image') fail();
+      for (const [lang,layout] of Object.entries(layer.layouts)) {
+        if (!project.locales.includes(lang) || !object(layout) ||
+            Object.keys(layout).some(key => !layoutKeys.includes(key))) fail();
+        const variant = {...layer,...layout,id:id('variant')};
+        variants.layers.push(variant);
+        if (isRevealed(variant)) variants.order.push(variant.id);
+      }
+    }
+  }
+  if (variants.layers.length) pages.push(variants);
   for (const page of pages) {
     if (!object(page) || !validId(page.id) || ids.has(page.id) || !name(page.name) || !color(page.color) ||
         !Number.isInteger(page.width) || !finite(page.width, 256, 4096) || !Number.isInteger(page.height) ||

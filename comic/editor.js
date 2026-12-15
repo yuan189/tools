@@ -1,14 +1,15 @@
-import { openMovie, nameNew, sortText } from './motion.js?v=center1';
-import { clamp, drawPage, imagePath, panelCorners } from './render.js?v=center1';
+import { openTranslation } from './translate.js?v=lang1';
+import { openMovie, nameNew, sortText } from './motion.js?v=lang1';
+import { clamp, drawPage, imagePath, panelCorners } from './render.js?v=lang1';
 import { layerCorners, projectPoint, snapCorners, snapGuides } from './alignment.js';
 import { bubbleGeometry, bubblePath, keepTailOutside, moveTailBend, moveTailRoot, moveTailWidth } from './bubble.js';
-import { builtInFont, readTextStyle, textDefaults, textRanges } from './typography.js?v=center1';
-import { download, gamePackage, pagePng } from './export.js?v=center1';
+import { builtInFont, layoutFor, readTextStyle, textDefaults, textRanges } from './typography.js?v=lang1';
+import { download, gamePackage, pagePng } from './export.js?v=lang1';
 import { gestureAnchor, imageTransform, transformImage } from './image-content.js';
 import {
   demoProject, id, isRevealed, loadFont, loadImage, localePattern, makeBubble, makeImage, makePage,
   makeProject, makeText, pack, readCache, readData, validate, writeCache
-} from './project.js?v=center1';
+} from './project.js?v=lang1';
 
 const $ = key => document.getElementById(key);
 const canvas = $('page-canvas');
@@ -320,12 +321,20 @@ function details(title, ...contents) {
 }
 
 function renderTextInspector(inspector, current) {
-  const style = readTextStyle(current);
+  const style = layoutFor(current,locale);
+  const target = locale === project.locales[0] && !current.layouts?.[locale] ? current : new Proxy(style,{
+    set(obj,key,value) {
+      obj[key] = value;
+      current.layouts ??= {};
+      current.layouts[locale] = obj;
+      return true;
+    }
+  });
   const textProp = (key, title, type = 'number') => {
     const [min, max] = textRanges[key] || [];
-    return inputField(current, key, title, type, min, max, style[key]);
+    return inputField(target, key, title, type, min, max, style[key]);
   };
-  const set = (key, value) => change(() => { current[key] = value; });
+  const set = (key, value) => change(() => { target[key] = value; });
   const format = makeNode('div', 'format-buttons');
   for (const [key, label] of [['bold', '加粗'], ['italic', '斜体'], ['underline', '下划线'], ['strike', '删除线']]) {
     const control = button(({bold:'B', italic:'I', underline:'U', strike:'S'})[key], () => set(key, !style[key]), key, label);
@@ -338,15 +347,15 @@ function renderTextInspector(inspector, current) {
   const fontOptions = [['', '系统默认'], [builtInFont.id, builtInFont.name],
     ...Object.entries(project.fonts).map(([key, font]) => [key, font.name])];
   inspector.append(translation,
-    selectField(current, 'font', '字体', fontOptions), format,
+    selectField(target, 'font', '字体', fontOptions), format,
     grid(textProp('fontSize', '字号'), textProp('textColor', '文字颜色', 'color')),
-    grid(selectField(current, 'align', '水平对齐', [['left', '靠左'], ['center', '居中'], ['right', '靠右']]),
-      selectField(current, 'vAlign', '垂直对齐', [['top', '靠上'], ['middle', '居中'], ['bottom', '靠下']], null, style.vAlign)),
+    grid(selectField(target, 'align', '水平对齐', [['left', '靠左'], ['center', '居中'], ['right', '靠右']]),
+      selectField(target, 'vAlign', '垂直对齐', [['top', '靠上'], ['middle', '居中'], ['bottom', '靠下']], null, style.vAlign)),
     grid(textProp('tracking', '字距'), textProp('lineHeight', '行距 %')),
     grid(checkField('竖排', style.vertical, checked => set('vertical', checked)),
       checkField('自动缩小适配', style.autoFit, checked => set('autoFit', checked))),
     checkField('符号居中', style.centerSymbols, checked => set('centerSymbols', checked)),
-    selectField(current, 'columns', '竖排列序', [['rtl','从右往左'],['ltr','从左往右']], null, 'rtl'),
+    selectField(target, 'columns', '竖排列序', [['rtl','从右往左'],['ltr','从左往右']], null, 'rtl'),
     details('文字效果', grid(textProp('padding', '文字内边距'), textProp('textOpacity', '文字不透明度 %')),
       grid(textProp('textStroke', '文字描边颜色', 'color'), textProp('textStrokeWidth', '文字描边宽度')),
       grid(textProp('shadowColor', '文字阴影颜色', 'color'), textProp('shadowBlur', '阴影模糊')),
@@ -444,7 +453,10 @@ function insertBubble(source, duplicate) {
   const page = currentPage();
   const layer = makeBubble(0,0,source.w,source.h);
   Object.assign(layer,bubbleStyle(source));
-  if (duplicate) layer.texts = structuredClone(source.texts);
+  if (duplicate) {
+    layer.texts = structuredClone(source.texts);
+    if (source.layouts) layer.layouts = structuredClone(source.layouts);
+  }
   const offset = (start,size,limit) => {
     if (!duplicate) return Math.round((limit-size)/2);
     const step = Math.max(18,Math.round(limit*.04));
@@ -477,7 +489,15 @@ function renderPresets() {
     const apply = () => {
       if (!targets.length) return create();
       change(() => {
-        for (const layer of targets) Object.assign(layer,bubbleStyle(preset));
+        for (const layer of targets) {
+          const style = bubbleStyle(preset);
+          if (locale !== project.locales[0] || layer.layouts?.[locale]) {
+            layer.layouts ??= {};
+            layer.layouts[locale] = layoutFor(preset,locale);
+            for (const key of Object.keys(layer.layouts[locale])) delete style[key];
+          }
+          Object.assign(layer,style);
+        }
       });
     };
     const chip = () => {
@@ -506,7 +526,7 @@ function bindPresets() {
     const existing = project.bubblePresets?.find(p => p.name === label);
     if (existing && !confirm('覆盖同名预设？')) return;
     change(() => {
-      const preset = {...makeBubble(0,0,source.w,source.h),...bubbleStyle(source),name:label};
+      const preset = {...makeBubble(0,0,source.w,source.h),...bubbleStyle(source),...layoutFor(source,locale),name:label};
       project.bubblePresets ??= [];
       if (existing) project.bubblePresets.splice(project.bubblePresets.indexOf(existing),1);
       project.bubblePresets.unshift(preset);
@@ -635,6 +655,8 @@ function render() {
   renderLists();
   $('language').replaceChildren(...options(project.locales.map(key => [key, labelFor(key)])));
   $('language').value = locale;
+  $('quick-locale').replaceChildren(...options(project.locales.map(key => [key,labelFor(key)])));
+  $('quick-locale').value = locale;
   $('page-name').value = page.name;
   $('page-summary').textContent = page.name;
   $('language-summary').textContent = labelFor(locale);
@@ -1213,7 +1235,13 @@ async function importFonts(files) {
       project.fonts[key] = meta;
     }
     const layer = activeLayer();
-    if (layer && layer.kind !== 'image') layer.font = entries[0][0];
+    if (layer && layer.kind !== 'image') {
+      if (locale === project.locales[0] && !layer.layouts?.[locale]) layer.font = entries[0][0];
+      else {
+        layer.layouts ??= {};
+        layer.layouts[locale] = {...layoutFor(layer,locale),font:entries[0][0]};
+      }
+    }
   }, '已导入 ' + entries.length + ' 个字体' + (entries.length < files.length ? '，有文件无法读取。' : ''));
 }
 
@@ -1381,6 +1409,8 @@ function bind() {
       else input.value = value;
     });
   }
+  on('translate-open','click',() => openTranslation(project,currentPage(),labelFor,change,lang => { locale = lang; }));
+  on('quick-locale','change', event => { locale = event.target.value; render(); });
   on('language', 'change', event => { locale = event.target.value; render(); });
   on('add-language', 'click', () => { $('locale-input').value = ''; $('language-dialog').showModal(); });
   on('cancel-language', 'click', () => $('language-dialog').close());
@@ -1408,7 +1438,7 @@ function bind() {
   on('redo', 'click', redo);
   on('preview','click',() => openMovie(project,currentPage(),images,locale,change));
   document.addEventListener('keydown', event => {
-    if ($('language-dialog').open || $('movie').open) return;
+    if ($('translate-dialog').open || $('language-dialog').open || $('movie').open) return;
     if (drawer && event.key === 'Escape') {
       event.preventDefault();
       closeDrawer();

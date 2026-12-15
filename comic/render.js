@@ -1,5 +1,5 @@
 import { bubbleGeometry, bubblePath } from './bubble.js';
-import { drawText } from './typography.js?v=center1';
+import { drawText, localized } from './typography.js?v=lang1';
 export const panelCorners = [[0, 0], [1, 0], [1, 1], [0, 1]];
 export const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
@@ -51,10 +51,11 @@ export function drawBubble(ctx, layer, locale, defaultLocale, fonts, includeText
 export function drawPage(ctx, page, project, images, { locale, visible, animate, baseOnly = false } = {}) {
   ctx.fillStyle = page.color;
   ctx.fillRect(0, 0, page.width, page.height);
-  for (const layer of page.layers) {
+  for (const original of page.layers) {
+    const layer = localized(original,locale);
     if (animate) ctx.save();
     try {
-      if (animate && !animate(layer)) continue;
+      if (animate && !animate(original)) continue;
       if (layer.kind !== 'image') {
         if (baseOnly || (visible && (layer.kind === 'bubble' || layer.reveal) && !visible.has(layer.id))) continue;
         if (layer.kind === 'bubble') {

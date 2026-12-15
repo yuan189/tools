@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#222019">
   <title>漫画编辑台</title>
-  <link rel="stylesheet" href="./editor.css?v=preset1">
-  <script type="module" src="./editor.js?v=center1"></script>
+  <link rel="stylesheet" href="./editor.css?v=lang1">
+  <script type="module" src="./editor.js?v=lang1"></script>
 </head>
 <body>
   <header class="topbar">
@@ -54,6 +54,8 @@
         <button id="redo" type="button" aria-label="重做" title="重做（Ctrl / ⌘ Shift Z）">↷</button>
         <span class="fill"></span>
         <button id="corner-snap" type="button" aria-pressed="true" title="图层角点靠近其他角点时，显示水平或垂直虚线并吸附">边角对齐</button>
+        <select id="quick-locale" aria-label="切换语言"></select>
+        <button id="translate-open" type="button">翻译</button>
         <button id="preview" type="button" aria-haspopup="dialog">播放预览</button>
         <div class="image-tools" id="image-tools" hidden>
           <span>拖动移图 · 滚轮或双指缩放</span>
@@ -148,6 +150,20 @@
       <p class="empty">每项时长含出场和停留，单位为秒。导出时请保持页面在前台。</p>
       <div id="movie-rows"></div>
     </fieldset>
+  </dialog>
+  <dialog id="translate-dialog" aria-label="多语言翻译">
+    <div class="section-heading"><h2>DeepSeek 翻译</h2><button id="translate-close">关闭</button></div>
+    <fieldset id="translate-fields">
+      <label class="field"><span>原文语言</span><select id="translate-source"></select></label>
+      <div id="translate-targets" class="row"></div>
+      <label><input type="checkbox" id="translate-all"> 全部页面（默认仅本页）</label>
+      <label><input type="checkbox" id="translate-overwrite"> 覆盖已有译文</label>
+      <label class="field"><span>DeepSeek API Key</span><input type="password" id="api-key" autocomplete="off" placeholder="sk-…" spellcheck="false"></label>
+      <div class="section-heading"><a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noreferrer">获取密钥 ↗</a><button id="forget-key">清除密钥</button></div>
+      <p class="empty">通过 DeepSeek Flash 按量付费。仅发送待译文字和语言信息，不上传图片。密钥仅本次页面使用，刷新后需重填。</p>
+      <button id="translate-run" class="wide primary">一键翻译</button>
+    </fieldset>
+    <output id="translate-status" role="status"></output>
   </dialog>
   <dialog id="language-dialog">
     <form id="language-form">

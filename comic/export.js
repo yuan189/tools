@@ -1,5 +1,5 @@
-import { clamp, bubbleBounds, drawBubble, drawPage, makeCanvas, png, textRect } from './render.js?v=center1';
-import { builtInFont, readTextStyle } from './typography.js?v=center1';
+import { clamp, bubbleBounds, drawBubble, drawPage, makeCanvas, png, textRect } from './render.js?v=lang1';
+import { builtInFont, localized, readTextStyle } from './typography.js?v=lang1';
 
 const encoder = new TextEncoder();
 const crcTable = new Uint32Array(256).map((_, index) => {
@@ -62,7 +62,7 @@ export function download(blob, filename) {
 }
 
 export async function pagePng(page, project, images, locale, baseOnly = false) {
-  if (!baseOnly && page.layers.some(layer => layer.font === builtInFont.id)) {
+  if (!baseOnly && page.layers.some(layer => localized(layer,locale).font === builtInFont.id)) {
     await document.fonts.load('32px "' + builtInFont.id + '"');
   }
   const surface = makeCanvas(page.width, page.height);
@@ -117,7 +117,7 @@ export async function gamePackage(project, images, data) {
   const pages = [];
   const files = [];
   const translations = [['keys', ...project.locales]];
-  const usedFonts = new Set(project.pages.flatMap(page => page.layers.map(layer => layer.font)));
+  const usedFonts = new Set(project.pages.flatMap(page => page.layers.flatMap(layer => project.locales.map(lang => localized(layer,lang).font))));
   if (usedFonts.has(builtInFont.id)) {
     const path = 'fonts/comic-hei.woff2';
     const license = 'fonts/OFL.txt';
@@ -137,7 +137,11 @@ export async function gamePackage(project, images, data) {
     const textLayers = [];
     const drawOrder = [];
     for (const layer of page.layers.filter(item => item.kind !== 'image')) {
-      const metadata = textMetadata(layer);
+      const metadata = textMetadata(localized(layer,locale));
+      if (layer.layouts) {
+        metadata.locale_styles = Object.fromEntries(Object.keys(layer.layouts).map(lang =>
+          [lang,textMetadata(localized(layer,lang))]));
+      }
       if (layer.kind === 'bubble') {
         const image = 'bubbles/' + layer.id + '.png';
         const { bounds, blob } = await exportBubble(layer, page, locale, project.fonts);

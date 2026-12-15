@@ -180,3 +180,14 @@ export function drawText(ctx, layer, region, locale, defaultLocale, fonts) {
     if (style.strike) ctx.fillRect(x, y, width, thickness);
   });
 }
+
+// Keep geometry and dialogue IDs shared. Each translated version owns its typesetting.
+export const layoutKeys = ['font','fontSize','align','columns','padding','textColor',...Object.keys(textDefaults)];
+export function layoutFor(layer,locale) {
+  const style = {columns:'rtl', ...readTextStyle(layer), ...layer.layouts?.[locale]};
+  return Object.fromEntries(layoutKeys.map(key => [key,style[key]]));
+}
+export function localized(layer,locale) {
+  const layout = layer.layouts?.[locale];
+  return layout ? {...layer,...layout} : layer;
+}

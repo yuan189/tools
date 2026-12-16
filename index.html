@@ -105,7 +105,7 @@
                 </div>
                 <button onclick="saveAndNext()" id="save-btn" class="flex-1 bg-blue-600 text-white h-20 rounded-[2.5rem] flex items-center justify-center gap-4 font-black shadow-[0_20px_50px_rgba(37,99,235,0.4)] btn-active disabled:opacity-20 transition-all">
                     <svg class="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-width="2.5" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
-                    <span class="uppercase tracking-widest text-sm">保存并流转</span>
+                    <span class="uppercase tracking-widest text-sm">保存 PNG 并继续</span>
                 </button>
             </div>
         </div>
@@ -337,9 +337,9 @@
         async function saveAndNext() {
             if (currentIndex === -1) return;
             document.getElementById('loader').style.display = 'flex';
-            const blob = await new Promise(res => canvas.toBlob(res, 'image/jpeg', 0.92));
+            const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
             const url = URL.createObjectURL(blob), a = document.createElement('a');
-            a.href = url; a.download = `Export_${Date.now()}.jpg`; a.click();
+            a.href = url; a.download = `Export_${Date.now()}.png`; a.click();
             images[currentIndex].processed = true;
             setTimeout(() => {
                 document.getElementById('loader').style.display = 'none';
